@@ -327,6 +327,75 @@ resolves that claim again. If a schedule runs during the restore, the claim
 keeps the same snapshot. Pods stay `Pending` for the time that their volume
 restore takes.
 
+## Data restore (CloudNativePG)
+
+Kopiur does not restore Postgres. An app that needs Postgres uses the `cnpg`
+component (see
+[`kubernetes/components/cnpg/`](../kubernetes/components/cnpg/)). The Flux
+Kustomization of the app sets `APP` and `CNPG_MAJOR` in
+`postBuild.substitute`. For a volume larger than the default 5Gi, it also sets
+`CNPG_CAPACITY`. The component creates the CloudNativePG `Cluster`
+`${APP}-postgres`.
+
+The Barman Cloud plugin archives the write-ahead log (WAL), the record of
+every change, to the `cloudnative-pg` bucket on `expanse.internal`. A daily
+`ScheduledBackup` adds a base backup, which is a full copy of the data. Each
+database uses the folder `s3://cloudnative-pg/${APP}/pg${CNPG_MAJOR}/`.
+
+The `Cluster` uses `bootstrap.recovery`. CloudNativePG reads this setting only
+at the creation of a `Cluster`. It has no effect on a running database. On a
+new cluster, CloudNativePG restores the latest base backup and replays the
+archived WAL. The annotation `cnpg.io/skipEmptyWalArchiveCheck: enabled` lets
+the restored `Cluster` archive to the folder that it restored from.
+
+The Flux Kustomization of each database must list `cloudnative-pg-catalog` and
+`cloudnative-pg-plugin` (namespace `cnpg-system`) in `dependsOn`. The image
+catalog and the plugin are then ready before Flux applies the `Cluster`.
+
+The restore stops at the last archived WAL file. Before a planned rebuild,
+archive the current WAL file of each database. Run the command from this
+repository, where mise sets `KUBECONFIG`:
+
+```sh
+kubectl cnpg psql <cluster> -n <namespace> -- -c 'select pg_switch_wal();'
+```
+
+CloudNativePG has no equivalent of `onMissingSnapshot: Continue`. If the bucket
+has no backup for a database, the restore fails and the database does not
+start. For the first deploy of a new database:
+
+1. Add `../../../../components/cnpg/initdb` to `spec.components` in the Flux
+   Kustomization of the app. This component creates an empty database with
+   `initdb`.
+2. Merge the change.
+3. Wait for the first base backup. After Flux creates the `Cluster`, the
+   `ScheduledBackup` takes it.
+4. Remove the `initdb` component from the Flux Kustomization. While a backup
+   exists and the component is still set, the `PostgresInitdbBootstrap` alert
+   fires.
+
+Remove the `initdb` component before the next rebuild of the cluster. If it is
+still set, the rebuilt `Cluster` starts with an empty database. Barman refuses
+to archive into a folder that already has backups, so the old backups stay
+safe, and the `PostgresWALArchivingFailing` alert fires.
+
+For a Postgres major upgrade:
+
+1. Add the new major to the `postgresql` `ClusterImageCatalog` in
+   [`kubernetes/apps/cnpg-system/cloudnative-pg/catalog/`](../kubernetes/apps/cnpg-system/cloudnative-pg/catalog/),
+   with the extensions that the database uses.
+2. Take a base backup of the database:
+
+    ```sh
+    kubectl cnpg backup <cluster> -n <namespace> --method plugin --plugin-name barman-cloud.cloudnative-pg.io
+    ```
+
+3. Change `CNPG_MAJOR` in the Flux Kustomization of the app. CloudNativePG
+   upgrades the data with `pg_upgrade`. `pg_upgrade` starts a new WAL history,
+   so the plugin archives to a new `pg<major>` folder.
+4. Take a base backup again with the command from step 2. Until it completes,
+   a rebuild cannot restore the database.
+
 ## Single source of truth
 
 The helmfiles define no chart versions and no values of their own. A template
