@@ -1,0 +1,21 @@
+---
+# yaml-language-server: $schema=https://json.schemastore.org/kustomization
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources:
+  - ./prometheusrule.yaml
+# Dropping the annotation keeps the empty-archive check, so a cluster rebuilt with this left on cannot archive over its backups.
+patches:
+  - target:
+      group: postgresql.cnpg.io
+      kind: Cluster
+    patch: |-
+      - op: remove
+        path: /metadata/annotations/cnpg.io~1skipEmptyWalArchiveCheck
+      - op: replace
+        path: /spec/bootstrap
+        value:
+          initdb:
+            database: ${APP}
+      - op: remove
+        path: /spec/externalClusters

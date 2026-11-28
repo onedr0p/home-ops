@@ -3,7 +3,7 @@
 apiVersion: postgresql.cnpg.io/v1
 kind: Cluster
 metadata:
-  name: kritika-postgres
+  name: ${APP}-postgres
   annotations:
     cnpg.io/skipEmptyWalArchiveCheck: enabled
 spec:
@@ -12,18 +12,8 @@ spec:
     apiGroup: postgresql.cnpg.io
     kind: ClusterImageCatalog
     name: postgresql
-    major: 19
+    major: ${CNPG_MAJOR}
   postgresql:
-    extensions:
-      - name: vchord
-        image:
-          reference: ghcr.io/home-operations/vchord:1.5.0@sha256:97b4a1aa15b65c29fa97e84b4270cb235e7bd39e80d4a4b2e91d9fa17997566d
-        dynamic_library_path:
-          - /usr/lib/postgresql/19/lib/
-        extension_control_path:
-          - /usr/share/postgresql/19/
-    shared_preload_libraries:
-      - vchord
     synchronous:
       method: any
       number: 1
@@ -32,7 +22,7 @@ spec:
   affinity:
     podAntiAffinityType: required
   storage:
-    size: 10Gi
+    size: ${CNPG_CAPACITY:=5Gi}
     storageClass: miroir-slow-local
   resources:
     requests:
@@ -42,19 +32,19 @@ spec:
       memory: 2Gi
   bootstrap:
     recovery:
-      source: kritika-postgres-backup
-      database: kritika
-      secret:
-        name: kritika-postgres-credentials
+      source: ${APP}-postgres-backup
+      database: ${APP}
+  # pg_upgrade restarts the timeline at 1, so each major archives to its own folder.
   externalClusters:
-    - name: kritika-postgres-backup
+    - name: ${APP}-postgres-backup
       plugin:
         name: barman-cloud.cloudnative-pg.io
         parameters:
-          barmanObjectName: kritika-postgres
-          serverName: kritika-postgres
+          barmanObjectName: ${APP}-postgres
+          serverName: pg${CNPG_MAJOR}
   plugins:
     - name: barman-cloud.cloudnative-pg.io
       isWALArchiver: true
       parameters:
-        barmanObjectName: kritika-postgres
+        barmanObjectName: ${APP}-postgres
+        serverName: pg${CNPG_MAJOR}

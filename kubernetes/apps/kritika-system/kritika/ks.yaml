@@ -5,6 +5,9 @@ kind: Kustomization
 metadata:
   name: kritika-database
 spec:
+  components:
+    - ../../../../components/cnpg
+    - ../../../../components/cnpg/vchord
   dependsOn:
     - name: cloudnative-pg-catalog
       namespace: cnpg-system
@@ -21,6 +24,11 @@ spec:
       current: status.conditions.exists(e, e.type == 'Ready' && e.status == 'True')
   interval: 1h
   path: ./kubernetes/apps/kritika-system/kritika/database
+  postBuild:
+    substitute:
+      APP: kritika
+      CNPG_CAPACITY: 10Gi
+      CNPG_MAJOR: "19"
   prune: true
   sourceRef:
     kind: ExternalArtifact
