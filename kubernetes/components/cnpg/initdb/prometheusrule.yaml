@@ -1,0 +1,18 @@
+---
+# yaml-language-server: $schema=https://k8s-schemas.home-operations.com/monitoring.coreos.com/prometheusrule_v1.json
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: ${APP}-postgres-initdb
+spec:
+  groups:
+    - name: ${APP}-postgres-initdb.rules
+      rules:
+        - alert: PostgresInitdbBootstrap
+          expr: max by (namespace, job) (barman_cloud_cloudnative_pg_io_last_available_backup_timestamp{pod=~"${APP}-postgres-[0-9]+"}) > 0
+          annotations:
+            summary: >-
+              ${APP}-postgres has a base backup but still bootstraps with initdb, so remove the cnpg/initdb component
+          for: 1h
+          labels:
+            severity: warning
