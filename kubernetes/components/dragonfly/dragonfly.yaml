@@ -1,0 +1,42 @@
+---
+# yaml-language-server: $schema=https://k8s-schemas.home-operations.com/dragonflydb.io/dragonfly_v1alpha1.json
+apiVersion: dragonflydb.io/v1alpha1
+kind: Dragonfly
+metadata:
+  name: ${APP}-dragonfly
+spec:
+  image: ghcr.io/dragonflydb/dragonfly:v2.1.0@sha256:94891bb22ce2fb0f7a5a3ff1bb3b2fbbc5830e2523293e47723d87fa3e5b1184
+  replicas: 1
+  args:
+    # Without a CPU limit Dragonfly starts a thread per node core and refuses to run under 256MiB per thread
+    - --proactor_threads=1
+    - --default_lua_flags=allow-undeclared-keys
+    # The default name is timestamped, so every snapshot would add files instead of replacing them
+    - --dbfilename=dump
+  authentication:
+    passwordFromSecret:
+      name: ${APP}-dragonfly
+      key: password
+  snapshot:
+    cron: "* * * * *"
+    persistentVolumeClaimSpec:
+      accessModes: ["ReadWriteOnce"]
+      storageClassName: ceph-block
+      resources:
+        requests:
+          storage: 1Gi
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 1000
+    runAsGroup: 1000
+    fsGroup: 1000
+    fsGroupChangePolicy: OnRootMismatch
+  containerSecurityContext:
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities: { drop: ["ALL"] }
+  resources:
+    requests:
+      cpu: 10m
+    limits:
+      memory: 512Mi

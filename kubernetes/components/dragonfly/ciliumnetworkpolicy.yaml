@@ -1,0 +1,25 @@
+---
+# yaml-language-server: $schema=https://k8s-schemas.home-operations.com/cilium.io/ciliumnetworkpolicy_v2.json
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: ${APP}-dragonfly
+spec:
+  endpointSelector:
+    matchLabels:
+      app: ${APP}-dragonfly
+  ingress:
+    - fromEndpoints:
+        - {}
+      toPorts:
+        - ports:
+            - port: "6379"
+              protocol: TCP
+    # The operator reaches Dragonfly on the admin port, which takes no password
+    - fromEndpoints:
+        - matchLabels:
+            io.kubernetes.pod.namespace: dragonfly-system
+      toPorts:
+        - ports:
+            - port: "9999"
+              protocol: TCP
