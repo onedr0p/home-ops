@@ -75,7 +75,7 @@ spec:
           repeat_interval: 12h
           routes:
             - receiver: blackhole
-              matchers: ['alertname = "InfoInhibitor"']
+              matchers: ['alertname =~ "InfoInhibitor|TalosUpgradeInProgress"']
             - receiver: buddy-heartbeat
               matchers: ['alertname = "Watchdog"']
               group_interval: 2m
@@ -87,6 +87,10 @@ spec:
           - equal: ["alertname", "namespace"]
             source_matchers: ['severity = "critical"']
             target_matchers: ['severity = "warning"']
+          - source_matchers: ['alertname = "TalosUpgradeInProgress"']
+            target_matchers:
+              - 'alertgroup !~ "tuppr.*"'
+              - 'alertname != "Watchdog"'
         receivers:
           - name: blackhole
           - name: buddy-heartbeat
