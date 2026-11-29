@@ -9,11 +9,10 @@ spec:
     - name: tuppr.rules
       rules:
         - alert: TalosUpgradeInProgress
-          expr: max(tuppr_talos_upgrade_phase{phase=~"Upgrading|Rebooting"}) == 1
+          # tuppr reports Completed for several minutes between nodes
+          expr: max(max_over_time(tuppr_talos_upgrade_phase{phase=~"Upgrading|Rebooting"}[15m])) == 1
           annotations:
             summary: >-
               A Talos upgrade is in progress
-          # tuppr reports Completed for several minutes between nodes
-          keep_firing_for: 15m
           labels:
             severity: none
