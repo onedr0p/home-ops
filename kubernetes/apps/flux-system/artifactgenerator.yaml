@@ -11,7 +11,8 @@ spec:
       name: flux-system
   pathPattern: "@repo/kubernetes/apps/{namespace}/{app}"
   artifacts:
-    - name: "{app}"
+    # source-watcher stops the whole generator when two directories render the same name
+    - name: "{app}.{namespace}"
       originRevision: "@repo"
       copy:
         - from: "@repo/kubernetes/apps/{namespace}/{app}/**"
