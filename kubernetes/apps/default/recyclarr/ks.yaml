@@ -5,8 +5,14 @@ kind: Kustomization
 metadata:
   name: recyclarr
 spec:
+  components:
+    - ../../../../components/kopiur/statefulset
   interval: 1h
   path: ./kubernetes/apps/default/recyclarr/app
+  postBuild:
+    substitute:
+      APP: recyclarr
+      KOPIUR_CLAIM: state
   prune: true
   sourceRef:
     kind: ExternalArtifact

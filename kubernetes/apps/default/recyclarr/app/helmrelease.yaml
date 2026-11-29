@@ -8,11 +8,16 @@ spec:
   chart:
     kind: OCIRepository
     spec:
-      url: oci://ghcr.io/recyclarr/charts/recyclarr
+      url: oci://ghcr.io/recyclarr/charts-dev/recyclarr
       ref:
-        tag: 9.0.0
+        tag: 0.0.0-master
   interval: 1h
   values:
+    image:
+      repository: ghcr.io/recyclarr/recyclarr
+      tag: 9.0.0@sha256:4973d11b18b5ef09fb226f4161eecb16434ff7e6b43c56d50fceb52fb22c66c7
+    controller:
+      kind: StatefulSet
     apiKey:
       existingSecret: recyclarr-secret
       existingSecretKey: RECYCLARR_API_KEY
@@ -24,6 +29,10 @@ spec:
     persistence:
       state:
         storageClass: ceph-block
+        dataSourceRef:
+          apiGroup: kopiur.home-operations.com
+          kind: Restore
+          name: recyclarr
     deploymentAnnotations:
       secret.reloader.stakater.com/auto: "true"
     serviceMonitor:
