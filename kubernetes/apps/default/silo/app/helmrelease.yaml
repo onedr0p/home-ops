@@ -12,8 +12,8 @@ spec:
       ref:
         tag: 5.3.0
   interval: 1h
-  # Migrations may run 20m before the API listens, then each transcode node drains for up to 10m as it rolls
-  timeout: 1h
+  # The pre-migration backup and 20m of migrations run before the API listens, then each transcode node drains for up to 10m as it rolls
+  timeout: 90m
   values:
     controllers:
       silo:
@@ -67,7 +67,7 @@ spec:
               startup:
                 enabled: true
                 spec:
-                  failureThreshold: 120
+                  failureThreshold: 240
             securityContext: &securityContext
               allowPrivilegeEscalation: false
               readOnlyRootFilesystem: true
@@ -138,7 +138,7 @@ spec:
               startup:
                 enabled: true
                 spec:
-                  failureThreshold: 120
+                  failureThreshold: 270
             securityContext: *securityContext
             resources: *resources
         statefulset:
