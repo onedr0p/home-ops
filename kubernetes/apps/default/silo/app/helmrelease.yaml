@@ -1,0 +1,203 @@
+---
+# yaml-language-server: $schema=https://raw.githubusercontent.com/bjw-s-labs/helm-charts/main/charts/other/app-template/schemas/helmrelease-helm-v2.schema.json
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: silo
+spec:
+  chart:
+    kind: OCIRepository
+    spec:
+      url: oci://ghcr.io/bjw-s-labs/helm/app-template
+      ref:
+        tag: 5.3.0
+  interval: 1h
+  # Migrations may run 20m before the API listens, then each transcode node drains for up to 10m as it rolls
+  timeout: 1h
+  values:
+    controllers:
+      silo:
+        type: statefulset
+        annotations:
+          reloader.stakater.com/auto: "true"
+        containers:
+          app:
+            image:
+              repository: ghcr.io/silo-server/silo-server
+              tag: build-3157@sha256:775eaf93e3583193bbde65ce775e10c0c95f2637b0c02c22b5c8dec5a89a256d
+            command: ["silo"]
+            env:
+              DATABASE_URL:
+                valueFrom:
+                  secretKeyRef:
+                    name: silo-postgres-app
+                    key: uri
+              REDIS_URL:
+                valueFrom:
+                  secretKeyRef:
+                    name: silo-dragonfly
+                    key: uri
+              SILO_PUBLIC_URL: https://silo.turbo.ac
+              SILO_TRANSCODE_NODES: |-
+                {"apiVersion": 1, "nodes": {
+                  "silo-transcode-0": {"url": "http://silo-transcode-0.silo-transcode.default.svc.cluster.local:8080", "key": {"fromFile": "/keys/silo-transcode-0"}},
+                  "silo-transcode-1": {"url": "http://silo-transcode-1.silo-transcode.default.svc.cluster.local:8080", "key": {"fromFile": "/keys/silo-transcode-1"}},
+                  "silo-transcode-2": {"url": "http://silo-transcode-2.silo-transcode.default.svc.cluster.local:8080", "key": {"fromFile": "/keys/silo-transcode-2"}}
+                }}
+              TZ: America/New_York
+            envFrom:
+              - secretRef:
+                  name: "{{ .Release.Name }}-secret"
+            probes:
+              liveness:
+                enabled: true
+                spec:
+                  periodSeconds: 30
+                  timeoutSeconds: 5
+                  failureThreshold: 5
+              readiness:
+                enabled: true
+                custom: true
+                spec:
+                  httpGet:
+                    path: /api/v1/ready
+                    port: &port 8080
+                  timeoutSeconds: 5
+                  failureThreshold: 5
+              startup:
+                enabled: true
+                spec:
+                  failureThreshold: 120
+            securityContext: &securityContext
+              allowPrivilegeEscalation: false
+              readOnlyRootFilesystem: true
+              capabilities: { drop: ["ALL"] }
+            resources: &resources
+              claims:
+                - name: gpu
+              requests:
+                cpu: 100m
+              limits:
+                memory: 8Gi
+        statefulset:
+          podManagementPolicy: Parallel
+          volumeClaimTemplates:
+            - name: config
+              accessMode: ReadWriteOnce
+              size: 20Gi
+              storageClass: ceph-block
+              dataSourceRef:
+                apiGroup: kopiur.home-operations.com
+                kind: Restore
+                name: "{{ .Release.Name }}"
+              globalMounts:
+                - path: /config/silo
+      transcode:
+        type: statefulset
+        replicas: 3
+        annotations:
+          reloader.stakater.com/auto: "true"
+        pod:
+          topologySpreadConstraints:
+            - maxSkew: 1
+              topologyKey: kubernetes.io/hostname
+              whenUnsatisfiable: DoNotSchedule
+              labelSelector:
+                matchLabels:
+                  app.kubernetes.io/controller: transcode
+                  app.kubernetes.io/instance: "{{ .Release.Name }}"
+          # A stopping node drains its sessions for up to SILO_NODE_DRAIN_TIMEOUT (10m)
+          terminationGracePeriodSeconds: 660
+        containers:
+          app:
+            image:
+              repository: ghcr.io/silo-server/silo-server
+              tag: build-3157@sha256:775eaf93e3583193bbde65ce775e10c0c95f2637b0c02c22b5c8dec5a89a256d
+            command: ["silo"]
+            env:
+              MODE: transcode
+              POD_NAME:
+                valueFrom:
+                  fieldRef:
+                    fieldPath: metadata.name
+              SILO_CORE_URL: http://silo.default.svc.cluster.local:8080
+              SILO_NODE_KEY_FILE: /keys/node-key
+              TZ: America/New_York
+            probes:
+              liveness: &nodeProbe
+                enabled: true
+                custom: true
+                spec:
+                  httpGet:
+                    path: /api/v1/health
+                    port: *port
+                  periodSeconds: 30
+                  timeoutSeconds: 5
+                  failureThreshold: 5
+              readiness: *nodeProbe
+              startup:
+                enabled: true
+                spec:
+                  failureThreshold: 120
+            securityContext: *securityContext
+            resources: *resources
+        statefulset:
+          podManagementPolicy: Parallel
+          serviceName:
+            identifier: transcode
+    defaultPodOptions:
+      resourceClaims:
+        - name: gpu
+          resourceClaimTemplateName: silo
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
+    service:
+      silo:
+        controller: silo
+        ports:
+          http:
+            port: *port
+      transcode:
+        controller: transcode
+        clusterIP: None
+        publishNotReadyAddresses: true
+        ports:
+          http:
+            port: *port
+    route:
+      app:
+        hostnames:
+          - "{{ .Release.Name }}.turbo.ac"
+        parentRefs:
+          - name: envoy-internal
+            namespace: network
+        rules:
+          - backendRefs:
+              - identifier: silo
+                port: *port
+    persistence:
+      keys:
+        type: secret
+        name: silo-transcode
+        advancedMounts:
+          silo:
+            app:
+              - path: /keys
+                readOnly: true
+          transcode:
+            app:
+              - path: /keys/node-key
+                subPathExpr: $(POD_NAME)
+                readOnly: true
+      media:
+        type: nfs
+        server: expanse.internal
+        path: /mnt/eros/Media
+        globalMounts:
+          - readOnly: true
+      tmp:
+        type: emptyDir

@@ -1,0 +1,76 @@
+---
+# yaml-language-server: $schema=https://k8s-schemas.home-operations.com/kustomize.toolkit.fluxcd.io/kustomization_v1.json
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: silo-database
+spec:
+  components:
+    - ../../../../components/cnpg
+    - ../../../../components/cnpg/initdb
+    - ../../../../components/dragonfly
+  dependsOn:
+    - name: cloudnative-pg-catalog
+      namespace: cnpg-system
+    - name: cloudnative-pg-plugin
+      namespace: cnpg-system
+    - name: dragonfly-operator
+      namespace: dragonfly-system
+  healthChecks:
+    - apiVersion: postgresql.cnpg.io/v1
+      kind: Cluster
+      name: silo-postgres
+      namespace: default
+    - apiVersion: postgresql.cnpg.io/v1
+      kind: Database
+      name: silo
+      namespace: default
+    - apiVersion: dragonflydb.io/v1alpha1
+      kind: Dragonfly
+      name: silo-dragonfly
+      namespace: default
+  healthCheckExprs:
+    - apiVersion: postgresql.cnpg.io/v1
+      kind: Cluster
+      current: status.conditions.exists(e, e.type == 'Ready' && e.status == 'True')
+    - apiVersion: postgresql.cnpg.io/v1
+      kind: Database
+      current: status.applied == true
+    - apiVersion: dragonflydb.io/v1alpha1
+      kind: Dragonfly
+      current: status.phase == 'Ready'
+  interval: 1h
+  path: ./kubernetes/apps/default/silo/database
+  postBuild:
+    substitute:
+      APP: silo
+      CNPG_MAJOR: "18"
+  prune: true
+  sourceRef:
+    kind: ExternalArtifact
+    name: silo
+    namespace: flux-system
+  targetNamespace: default
+---
+# yaml-language-server: $schema=https://k8s-schemas.home-operations.com/kustomize.toolkit.fluxcd.io/kustomization_v1.json
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: silo
+spec:
+  components:
+    - ../../../../components/kopiur/statefulset
+    - ../../../../components/zeroscaler
+  dependsOn:
+    - name: silo-database
+  interval: 1h
+  path: ./kubernetes/apps/default/silo/app
+  postBuild:
+    substitute:
+      APP: silo
+  prune: true
+  sourceRef:
+    kind: ExternalArtifact
+    name: silo
+    namespace: flux-system
+  targetNamespace: default
