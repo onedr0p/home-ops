@@ -8,22 +8,34 @@ spec:
   chart:
     kind: OCIRepository
     spec:
-      url: oci://ghcr.io/fluent/helm-charts/fluent-bit
+      url: oci://ghcr.io/fluent/helm-charts/fluent-bit-collector
       ref:
-        tag: 0.58.4
+        tag: 1.1.4
   interval: 1h
+  # talos/cluster.yaml.j2 sends to 127.0.0.1:6050 from the host network namespace.
+  postRenderers:
+    - kustomize:
+        patches:
+          - patch: |-
+              apiVersion: apps/v1
+              kind: DaemonSet
+              metadata:
+                name: talos-logs-relay
+              spec:
+                template:
+                  spec:
+                    hostNetwork: true
+                    dnsPolicy: ClusterFirstWithHostNet
+            target:
+              kind: DaemonSet
+              name: talos-logs-relay
   values:
     fullnameOverride: *app
     serviceAccount:
       create: false
-      automountServiceAccountToken: false
     rbac:
       create: false
-    securityContext:
-      allowPrivilegeEscalation: false
-      readOnlyRootFilesystem: true
-      capabilities:
-        drop: [ALL]
+    automountServiceAccountToken: false
     resources:
       requests:
         cpu: 10m
@@ -35,28 +47,12 @@ spec:
         valueFrom:
           fieldRef:
             fieldPath: spec.nodeName
-    extraPorts:
-      - name: talos
-        port: 6050
-        containerPort: 6050
-        protocol: TCP
-    # talos/cluster.yaml.j2 repeats this IP, because the host network namespace
-    # cannot resolve cluster DNS. The pod stamps its own node name, so each
-    # node must reach its local pod.
-    service:
-      clusterIP: 10.43.0.60
-      internalTrafficPolicy: Local
     serviceMonitor:
       enabled: true
-    # The directory is owned by root, so the container runs as root.
-    daemonSetVolumes:
-      - name: data
-        hostPath:
-          path: /var/lib/talos-logs-relay
-          type: DirectoryOrCreate
-    daemonSetVolumeMounts:
-      - name: data
-        mountPath: /var/lib/talos-logs-relay
+    hostVolumes: []
+    storage:
+      enabled: true
+      hostPath: /var/lib/talos-logs-relay
     # Kernel lines end in a newline.
     luaScripts:
       strip_newline.lua: |
@@ -69,65 +65,53 @@ spec:
           return 0, ts, record
         end
     config:
-      # Health_Check must stay off. With it on, errors from VictoriaLogs fail
-      # the readiness probe, and Talos cannot hand over lines during an outage.
-      # The storage limits keep a backlog under the memory limit.
-      service: |
-        [SERVICE]
-            Flush 5
-            HTTP_Server On
-            storage.path /var/lib/talos-logs-relay
-            storage.max_chunks_up 16
-            storage.backlog.mem_limit 16M
-            scheduler.cap 30
-      # A record larger than Buffer_Size is lost. JSON escaping can grow a
-      # 64KiB Talos line up to six times, and VictoriaLogs skips lines over
-      # 256KiB.
-      inputs: |
-        [INPUT]
-            Name tcp
-            Alias talos
-            Tag talos
-            Port 6050
-            Buffer_Size 256
-            Chunk_Size 64
-            storage.type filesystem
-      # The "kernel" service duplicates the lines that KmsgLogConfig sends.
-      # The console dashboard polls machined every second.
-      filters: |
-        [FILTER]
-            Name grep
-            Match talos
-            Exclude $talos-service ^kernel$
-
-        [FILTER]
-            Name grep
-            Match talos
-            Logical_Op and
-            Exclude $talos-service ^machined$
-            Exclude $msg match\swith\sservice\s"dashboard"
-
-        [FILTER]
-            Name lua
-            Match talos
-            script /fluent-bit/scripts/strip_newline.lua
-            call strip_newline
-
-        [FILTER]
-            Name modify
-            Match talos
-            Hard_rename talos-level level
-            Set node ${NODE_NAME}
-      # syslogd puts its message in content, not msg.
-      outputs: |
-        [OUTPUT]
-            Name http
-            Alias victorialogs
-            Match talos
-            Host vlsingle-victoria-metrics.o11y.svc.cluster.local
-            Port 9428
-            URI /insert/jsonline?_msg_field=msg,content&_time_field=talos-time&_stream_fields=node,talos-service,facility
-            Format json_lines
-            Json_date_key false
-            Retry_Limit no_limits
-            storage.total_limit_size 256M
+      service:
+        flush: 5
+        storage.max_chunks_up: 16
+        storage.backlog.mem_limit: 16M
+        scheduler.cap: 30
+      pipeline:
+        # A record larger than buffer_size is lost. JSON escaping can grow a
+        # 64KiB Talos line up to six times, and VictoriaLogs skips lines over
+        # 256KiB.
+        inputs:
+          - name: tcp
+            alias: talos
+            tag: talos
+            listen: 127.0.0.1
+            port: 6050
+            buffer_size: 256
+            chunk_size: 64
+            storage.type: filesystem
+        # The "kernel" service duplicates the lines that KmsgLogConfig sends.
+        # The console dashboard polls machined every second.
+        filters:
+          - name: grep
+            match: talos
+            exclude: $talos-service ^kernel$
+          - name: grep
+            match: talos
+            logical_op: and
+            exclude:
+              - $talos-service ^machined$
+              - $msg match\swith\sservice\s"dashboard"
+          - name: lua
+            match: talos
+            script: /fluent-bit/scripts/strip_newline.lua
+            call: strip_newline
+          - name: modify
+            match: talos
+            hard_rename: talos-level level
+            set: node ${NODE_NAME}
+        # syslogd puts its message in content, not msg.
+        outputs:
+          - name: http
+            alias: victorialogs
+            match: talos
+            host: vlsingle-victoria-metrics.o11y.svc.cluster.local
+            port: 9428
+            uri: /insert/jsonline?_msg_field=msg,content&_time_field=talos-time&_stream_fields=node,talos-service,facility
+            format: json_lines
+            json_date_key: false
+            retry_limit: no_limits
+            storage.total_limit_size: 256M
