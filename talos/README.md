@@ -11,7 +11,7 @@ rendered on demand and pushed to nodes with `talosctl`.
 | `cluster.yaml.j2`             | Documents applied to every node                                           |
 | `controlplane.yaml.j2`        | Control-plane-only documents, including `machine.type`                    |
 | `workers.yaml.j2`             | Worker-only documents (does not exist yet; created with the first worker) |
-| `nodes/<role>/<node>.yaml.j2` | Per-node documents (hostname, zone)                                       |
+| `nodes/<role>/<node>.yaml.j2` | Per-node documents (zone)                                                 |
 | `schematic.yaml.j2`           | Shared [Image Factory](https://factory.talos.dev) schematic               |
 | `schematics/<node>.yaml.j2`   | Optional per-node schematic override                                      |
 | `mise.toml`                   | Tasks (`mise run //talos:...`)                                            |
@@ -27,7 +27,7 @@ talosctl machineconfig patch <(cluster.yaml.j2) \
 ```
 
 Each layer passes through `minijinja-cli` (strict Jinja templating) before `talosctl` merges them.
-The schematic ID arrives as a `-D` define. Later patches strategically merge into earlier ones:
+The schematic ID and the node name arrive as `-D` defines. Later patches strategically merge into earlier ones:
 documents with the same kind/name are deep-merged, new documents are appended.
 
 Two conventions keep the layers honest:
