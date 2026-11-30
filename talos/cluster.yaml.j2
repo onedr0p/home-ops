@@ -12,9 +12,15 @@ machine:
     destinations:
       - endpoint: tcp://127.0.0.1:6050/
         format: json_lines
+        extraTags:
+          node: {{ node }}
   token: {{ trustdinfo.token }}
 cluster:
   token: {{ secrets.bootstraptoken }}
+---
+apiVersion: v1alpha1
+kind: HostnameConfig
+hostname: {{ node }}
 ---
 apiVersion: v1alpha1
 kind: LinkAliasConfig
@@ -102,6 +108,8 @@ apiVersion: v1alpha1
 kind: KmsgLogConfig
 name: talos-logs-relay
 url: tcp://127.0.0.1:6050/
+extraTags:
+  node: {{ node }}
 ---
 apiVersion: v1alpha1
 kind: KernelModuleConfig

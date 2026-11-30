@@ -42,11 +42,6 @@ spec:
         memory: 32Mi
       limits:
         memory: 128Mi
-    env:
-      - name: NODE_NAME
-        valueFrom:
-          fieldRef:
-            fieldPath: spec.nodeName
     serviceMonitor:
       enabled: true
     hostVolumes: []
@@ -102,7 +97,6 @@ spec:
           - name: modify
             match: talos
             hard_rename: talos-level level
-            set: node ${NODE_NAME}
         # syslogd puts its message in content, not msg.
         outputs:
           - name: http
