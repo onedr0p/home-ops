@@ -4,9 +4,7 @@ confirm = { message = "Bootstrap cluster?", default = "no" }
 run = [
   { task = ":nodes" },
   { task = ":k8s" },
-  { task = ":kubeconfig", args = [
-    "node",
-  ] },
+  { task = ":kubeconfig", args = ["--direct"] },
   { task = ":base" },
   { task = ":apps" },
   { task = ":kubeconfig" },
@@ -49,14 +47,14 @@ done
 
 [tasks.kubeconfig]
 hide = true
-usage = 'arg "[lb]" default="cilium"'
+usage = 'flag "--direct" help="Point the kubeconfig at a single controller instead of the Cilium VIP"'
 run = '''
 mise run //:log info "Running stage..." stage "$MISE_TASK_NAME"
 controller="$(talosctl config info -o yaml | yq -r -e '.endpoints[0]')"
 if ! talosctl kubeconfig -n "$controller" -f --force-context-name main "$MISE_MONOREPO_ROOT"; then
     mise run //:log fatal "Failed to fetch kubeconfig" stage "$MISE_TASK_NAME"
 fi
-if [[ "$usage_lb" != "cilium" ]]; then
+if [[ "${usage_direct:-}" == "true" ]]; then
     if ! kubectl config set-cluster main --server "https://${controller}:6443"; then
         mise run //:log fatal "Failed to set kubectl cluster server address" stage "$MISE_TASK_NAME"
     fi
