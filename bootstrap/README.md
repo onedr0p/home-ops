@@ -247,9 +247,10 @@ graph LR
    `AlreadyExists`.
 
 3. The `kubeconfig` stage fetches the kubeconfig with `talosctl kubeconfig`.
-   It then sets the server address to the first endpoint in `talosconfig`. The
-   generated address `https://k8s.internal:6443` points at the Cilium VIP, and
-   this VIP does not exist until the `apps` stage installs Cilium.
+   The `--direct` flag then sets the server address to the first endpoint in
+   `talosconfig`. The generated address `https://k8s.internal:6443` points at
+   the Cilium VIP, and this VIP does not exist until the `apps` stage installs
+   Cilium.
 
 4. The `base` stage waits until the apiserver on each node answers `/readyz`.
    It then waits until each node that Kubernetes lists reports a `Ready`
@@ -281,9 +282,9 @@ graph LR
     After `flux-instance` is healthy, Flux reconciles
     [`kubernetes/apps/`](../kubernetes/apps/) and manages these same releases.
 
-6. The `kubeconfig` stage runs a second time and fetches the kubeconfig again.
-   The server address is then `https://k8s.internal:6443`, because Cilium now
-   serves the VIP.
+6. The `kubeconfig` stage runs a second time, without `--direct`, and fetches
+   the kubeconfig again. The server address is then
+   `https://k8s.internal:6443`, because Cilium now serves the VIP.
 
 You can run each stage again safely. If bootstrap fails, correct the cause.
 Then run `mise run //bootstrap:cluster` again.
