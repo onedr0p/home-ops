@@ -43,30 +43,30 @@ _... managed with Flux, Renovate, and GitHub Actions_ <img src="https://fonts.gs
 
 ## <img src="https://fonts.gstatic.com/s/e/notoemoji/latest/1f4a1/512.gif" alt="💡" width="20" height="20"> Overview
 
-This is a mono repository for my home infrastructure and Kubernetes cluster. I try to adhere to Infrastructure as Code (IaC) and GitOps practices using tools like [Ansible](https://www.ansible.com/), [Terraform](https://www.terraform.io/), [Kubernetes](https://kubernetes.io/), [Flux](https://github.com/fluxcd/flux2), [Renovate](https://github.com/renovatebot/renovate), and [GitHub Actions](https://github.com/features/actions).
+This is a mono repository for my home infrastructure and Kubernetes cluster. I try to follow Infrastructure as Code (IaC) and GitOps practices. I use [Talos](https://www.talos.dev), [Kubernetes](https://kubernetes.io/), [Flux](https://github.com/fluxcd/flux2), [Renovate](https://github.com/renovatebot/renovate), and [GitHub Actions](https://github.com/features/actions) as my main tools.
 
 ---
 
 ## <img src="https://fonts.gstatic.com/s/e/notoemoji/latest/1f331/512.gif" alt="🌱" width="20" height="20"> Kubernetes
 
-My Kubernetes cluster is deployed with [Talos](https://www.talos.dev). This is a semi-hyper-converged cluster, workloads and block storage are sharing the same available resources on my nodes while I have a separate server with ZFS for NFS/SMB shares, bulk file storage and backups.
+I deploy my Kubernetes cluster with [Talos](https://www.talos.dev). This is a semi-hyper-converged cluster: workloads and block storage share the resources of my nodes. A separate server with ZFS provides NFS/SMB shares, bulk file storage and backups.
 
-There is a template over at [onedr0p/cluster-template](https://github.com/onedr0p/cluster-template) if you want to try and follow along with some of the practices I use here.
+To try some of the practices I use here, see the template at [onedr0p/cluster-template](https://github.com/onedr0p/cluster-template).
 
 ### Core Components
 
-- **Networking & Service Mesh**: [cilium](https://github.com/cilium/cilium) provides eBPF-based networking, while [istio](https://istio.io/latest/) powers service-to-service communication with L7 proxying and traffic management. [cloudflared](https://github.com/cloudflare/cloudflared) secures ingress traffic via Cloudflare, and [external-dns](https://github.com/kubernetes-sigs/external-dns) keeps DNS records in sync automatically.
-- **Security & Secrets**: [cert-manager](https://github.com/cert-manager/cert-manager) automates SSL/TLS certificate management. For secrets, I use [external-secrets](https://github.com/external-secrets/external-secrets) with [1Password Connect](https://github.com/1Password/connect) to inject secrets into Kubernetes.
-- **Storage & Data Protection**: [rook](https://github.com/rook/rook) provides distributed storage for persistent volumes, with [kopiur](https://github.com/home-operations/kopiur) handling backups and restores. [spegel](https://github.com/spegel-org/spegel) improves reliability by running a stateless, cluster-local OCI image mirror.
-- **Automation & CI/CD**: [actions-runner-controller](https://github.com/actions/actions-runner-controller) runs self-hosted GitHub Actions runners directly in the cluster for continuous integration workflows.
+- Networking: [cilium](https://github.com/cilium/cilium) provides eBPF-based networking, and [envoy-gateway](https://github.com/envoyproxy/gateway) routes HTTP traffic to my applications with the Gateway API. [cloudflared](https://github.com/cloudflare/cloudflared) sends public traffic through a Cloudflare tunnel, and [external-dns](https://github.com/kubernetes-sigs/external-dns) keeps DNS records in sync automatically.
+- Security and secrets: [cert-manager](https://github.com/cert-manager/cert-manager) manages the SSL/TLS certificates. For secrets, I use [external-secrets](https://github.com/external-secrets/external-secrets) with [1Password Connect](https://github.com/1Password/connect) to inject secrets into Kubernetes.
+- Storage and data protection: [rook](https://github.com/rook/rook) provides distributed storage for persistent volumes, and [kopiur](https://github.com/home-operations/kopiur) does the backups and the restores. [spegel](https://github.com/spegel-org/spegel) runs a stateless OCI image mirror inside the cluster.
+- Automation and CI/CD: [actions-runner-controller](https://github.com/actions/actions-runner-controller) runs self-hosted GitHub Actions runners in the cluster for continuous integration workflows.
 
 ### GitOps
 
-[Flux](https://github.com/fluxcd/flux2) watches the clusters in my [kubernetes](./kubernetes/) folder (see Directories below) and makes the changes to my clusters based on the state of my Git repository.
+[Flux](https://github.com/fluxcd/flux2) watches my [kubernetes](./kubernetes/) folder (see Directories below) and makes the changes to my cluster based on the state of my Git repository.
 
-The way Flux works for me here is it will recursively search the `kubernetes/apps` folder until it finds the most top level `kustomization.yaml` per directory and then apply all the resources listed in it. That aforementioned `kustomization.yaml` will generally only have a namespace resource and one or many Flux kustomizations (`ks.yaml`). Under the control of those Flux kustomizations there will be a `HelmRelease` or other resources related to the application which will be applied.
+Flux searches the `kubernetes/apps` folder recursively. In each directory, it stops at the top-level `kustomization.yaml` and applies all the resources that it lists. That `kustomization.yaml` usually has only a namespace resource and one or more Flux kustomizations (`ks.yaml`). Each Flux kustomization then applies a `HelmRelease` or other resources of the application.
 
-[Renovate](https://github.com/renovatebot/renovate) watches my **entire** repository looking for dependency updates, when they are found a PR is automatically created. When some PRs are merged Flux applies the changes to my cluster.
+[Renovate](https://github.com/renovatebot/renovate) watches my entire repository for dependency updates. For each update, it creates a PR automatically. After a PR merges, Flux applies the changes to my cluster.
 
 ### Directories
 
@@ -80,15 +80,18 @@ This Git repository contains the following directories under [Kubernetes](./kube
 
 ### Flux Workflow
 
-This is a high-level look how Flux deploys my applications with dependencies. In most cases a `HelmRelease` will depend on other `HelmRelease`'s, in other cases a `Kustomization` will depend on other `Kustomization`'s, and in rare situations an app can depend on a `HelmRelease` and a `Kustomization`. The example below shows that `atuin` won't be deployed or upgrade until the `rook-ceph-cluster` Helm release is installed or in a healthy state.
+This is a high-level look at how Flux deploys my applications with dependencies. A `Kustomization` can depend on other `Kustomization` resources. Flux applies it only after each dependency is healthy. The example below shows that Flux does not deploy `kritika` until its database is ready. The database waits for the CloudNativePG operator, the image catalog and the backup plugin.
 
 ```mermaid
 graph TD
-    A>Kustomization: rook-ceph] -->|Creates| B[HelmRelease: rook-ceph]
-    A>Kustomization: rook-ceph] -->|Creates| C[HelmRelease: rook-ceph-cluster]
-    C>HelmRelease: rook-ceph-cluster] -->|Depends on| B>HelmRelease: rook-ceph]
-    D>Kustomization: atuin] -->|Creates| E(HelmRelease: atuin)
-    E>HelmRelease: atuin] -->|Depends on| C>HelmRelease: rook-ceph-cluster]
+    A>Kustomization: cloudnative-pg] -->|Creates| B[HelmRelease: cloudnative-pg]
+    C>Kustomization: cloudnative-pg-catalog] -->|Depends on| A
+    D>Kustomization: cloudnative-pg-plugin] -->|Depends on| A
+    E>Kustomization: kritika-database] -->|Depends on| C
+    E -->|Depends on| D
+    E -->|Creates| F[Cluster: kritika-postgres]
+    G>Kustomization: kritika] -->|Depends on| E
+    G -->|Creates| H(HelmRelease: kritika)
 ```
 
 ### Networking
@@ -103,16 +106,20 @@ graph TD
 
 ## <img src="https://fonts.gstatic.com/s/e/notoemoji/latest/1f636_200d_1f32b_fe0f/512.gif" alt="😶" width="20" height="20"> Cloud Dependencies
 
-While most of my infrastructure and workloads are self-hosted I do rely upon the cloud for certain key parts of my setup. This saves me from having to worry about three things. (1) Dealing with chicken/egg scenarios, (2) services I critically need whether my cluster is online or not and (3) The "hit by a bus factor" - what happens to critical apps (e.g. Email, Password Manager, Photos) that my family relies on when I no longer around.
+Most of my infrastructure and workloads are self-hosted, but I rely on the cloud for some key parts of my setup. This saves me from three problems:
 
-Alternative solutions to the first two of these problems would be to host a Kubernetes cluster in the cloud and deploy applications like [HCVault](https://www.vaultproject.io/), [Vaultwarden](https://github.com/dani-garcia/vaultwarden), [ntfy](https://ntfy.sh/), and [Gatus](https://gatus.io/); however, maintaining another cluster and monitoring another group of workloads would be more work and probably be more or equal out to the same costs as described below.
+1. Chicken-and-egg scenarios.
+2. Services that I need whether my cluster is online or not.
+3. The "hit by a bus" factor: critical apps that my family relies on after I am gone, for example email, the password manager and photos.
 
-Cloudflare Tunnels could be swapped for many options, one of which is [Towonel](https://codeberg.org/towonel/towonel).
+One alternative for the first two problems is a second Kubernetes cluster in the cloud. Applications like [HCVault](https://www.vaultproject.io/), [Vaultwarden](https://github.com/dani-garcia/vaultwarden), [ntfy](https://ntfy.sh/), and [Gatus](https://gatus.io/) can run there. But a second cluster means more work, and it probably costs the same as the services below or more.
+
+Many options can replace Cloudflare Tunnels. One of them is [Towonel](https://codeberg.org/towonel/towonel).
 
 | Service                                   | Use                                                            | Cost           |
 | ----------------------------------------- | -------------------------------------------------------------- | -------------- |
 | [1Password](https://1password.com/)       | Secrets with [External Secrets](https://external-secrets.io/)  | ~$65/yr        |
-| [Cloudflare](https://www.cloudflare.com/) | Domain and S3                                                  | ~$50/yr        |
+| [Cloudflare](https://www.cloudflare.com/) | Domain and R2 for off-site backups                             | ~$50/yr        |
 | [GCP](https://cloud.google.com/)          | Voice interactions with Home Assistant over Google Assistant   | Free           |
 | [GitHub](https://github.com/)             | Hosting this repository and continuous integration/deployments | Free           |
 | [Migadu](https://migadu.com/)             | Email hosting                                                  | ~$20/yr        |
@@ -123,7 +130,7 @@ Cloudflare Tunnels could be swapped for many options, one of which is [Towonel](
 
 ## <img src="https://fonts.gstatic.com/s/e/notoemoji/latest/1f30e/512.gif" alt="🌎" width="20" height="20"> DNS
 
-In my cluster there are two instances of [ExternalDNS](https://github.com/kubernetes-sigs/external-dns) running. One for syncing private DNS records to my `UDM Pro Max` using [ExternalDNS webhook provider for UniFi](https://github.com/kashalls/external-dns-unifi-webhook), while another instance syncs public DNS to `Cloudflare`. This setup is managed by creating ingresses with two specific classes: `internal` for private DNS and `external` for public DNS. The `external-dns` instances then syncs the DNS records to their respective platforms accordingly.
+Two instances of [ExternalDNS](https://github.com/kubernetes-sigs/external-dns) run in my cluster. One syncs private DNS records to my `UDM Pro Max` with the [ExternalDNS webhook provider for UniFi](https://github.com/home-operations/external-dns-unifi-webhook). The other syncs public DNS records to `Cloudflare`. The `HTTPRoute` of an application attaches to one of two gateways: `envoy-internal` or `envoy-external`. The UniFi instance creates a private record for every route. The Cloudflare instance creates a public record only for the routes on `envoy-external`.
 
 ---
 
@@ -133,33 +140,33 @@ In my cluster there are two instances of [ExternalDNS](https://github.com/kubern
 
 **ASUS NUC 14 Pro (Core Ultra 5 125H) × 3** · 96 GB RAM · Talos / Kubernetes
 
-- **OS** — 480 GB HPE/Samsung SM863a SATA SSD
-- **Local storage** — 1 TB Corsair MP600 Micro NVMe (2242)
-- **Rook-Ceph** — 800 GB Micron 7450 MAX NVMe (2280)
-- **Out-of-band** — JetKVM with DC extension
+- **OS**: 480 GB HPE/Samsung SM863a SATA SSD
+- **Local storage**: 1 TB Corsair MP600 Micro NVMe (2242)
+- **Rook-Ceph**: 800 GB Micron 7450 MAX NVMe (2280)
+- **Out-of-band**: JetKVM with DC extension
 
 ### Storage
 
 **45Drives HL15 2.0** · 256 GB RAM · TrueNAS SCALE / ZFS
 
-- **Boot** — 2 × 1 TB WD Blue SN550 NVMe (2280), mirrored
+- **Boot**: 2 × 1 TB WD Blue SN550 NVMe (2280), mirrored
 - **Bulk pool**
-    - 12 × 22 TB Seagate Exos X22 HDD — 2× 6-wide RAIDZ2
-    - 2 × 1.92 TB Samsung PM9A3 NVMe (22110) — metadata / SLOG
-    - 375 GB Intel Optane DC P4800X — L2ARC
+    - 12 × 22 TB Seagate Exos X22 HDD: 2× 6-wide RAIDZ2
+    - 2 × 1.92 TB Samsung PM9A3 NVMe (22110): metadata / SLOG
+    - 375 GB Intel Optane DC P4800X: L2ARC
 - **Fast pool**
-    - 2 × 1 TB Samsung 870 EVO SATA SSD — mirrored
+    - 2 × 1 TB Samsung 870 EVO SATA SSD: mirrored
 
-### Networking — UniFi
+### Networking (UniFi)
 
-- **UDM Pro Max** — router & NVR · 2 × 4 TB WD Red Plus HDD (mirror)
-- **USW Enterprise 24 PoE** — 2.5 G PoE+ switch
-- **US XG 16** — 10 G SFP+ switch
-- **USP PDU Pro** — PDU
+- **UDM Pro Max**: router & NVR · 2 × 4 TB WD Red Plus HDD (mirror)
+- **USW Enterprise 24 PoE**: 2.5 G PoE+ switch
+- **US XG 16**: 10 G SFP+ switch
+- **USP PDU Pro**: PDU
 
 ### Power
 
-**APC SMT1500RM2U** — 1500 VA rackmount UPS
+**APC SMT1500RM2U**: 1500 VA rackmount UPS
 
 <details>
   <summary>📸 Expand for eye candy</summary>
@@ -171,7 +178,7 @@ In my cluster there are two instances of [ExternalDNS](https://github.com/kubern
 
 ## <img src="https://fonts.gstatic.com/s/e/notoemoji/latest/1f64f/512.gif" alt="🙏" width="20" height="20"> Gratitude and Thanks
 
-Thanks to all the people who donate their time to the [Home Operations](https://discord.gg/home-operations) Discord community. Be sure to check out [kubesearch.dev](https://kubesearch.dev/) for ideas on how to deploy applications or get ideas on what you could deploy.
+Thanks to all the people who donate their time to the [Home Operations](https://discord.gg/home-operations) Discord community. See [kubesearch.dev](https://kubesearch.dev/) for ideas on what to deploy and how to deploy it.
 
 ---
 
