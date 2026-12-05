@@ -397,6 +397,18 @@ For a Postgres major upgrade:
 4. Take a base backup again with the command from step 2. Until it completes,
    a rebuild cannot restore the database.
 
+## Off-site copy
+
+Both restore paths read from `expanse.internal:9000`. Kopiur reads the `kopiur`
+bucket, and CloudNativePG reads the `cloudnative-pg` bucket. A nightly TrueNAS
+job on `expanse` copies the data to Cloudflare R2. This repository does not
+manage that job.
+
+If `expanse` is lost, copy the two buckets from R2 to an S3 service at
+`expanse.internal:9000`. Do this before you run `mise run //bootstrap:cluster`,
+because the manifests name that address. The copy in R2 can be one night old,
+so the restore can lose up to one day of changes.
+
 ## Single source of truth
 
 The helmfiles define no chart versions and no values of their own. A template
