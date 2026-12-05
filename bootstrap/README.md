@@ -409,6 +409,89 @@ If `expanse` is lost, copy the two buckets from R2 to an S3 service at
 because the manifests name that address. The copy in R2 can be one night old,
 so the restore can lose up to one day of changes.
 
+## UPS shutdown
+
+The nodes, `expanse` and the network gear use one APC Smart-UPS 1500. Its
+network card is at `192.168.1.80`. `expanse` runs the NUT (Network UPS Tools)
+server in the TrueNAS UPS service, and this repository does not manage that
+service. Each node runs the `siderolabs/nut-client` extension from
+[`talos/schematic.yaml.j2`](../talos/schematic.yaml.j2) as a NUT client. The
+`ExtensionServiceConfig` in [`talos/cluster.yaml.j2`](../talos/cluster.yaml.j2)
+holds its configuration.
+
+After the UPS runs on battery for 120 seconds, the nodes start to shut down.
+`expanse` follows about 20 seconds later. A brownout at this site lasts 65
+seconds at most, so it does not start a shutdown. The UPS keeps the network gear
+on until its battery is low, and then it turns its outlets off. After utility
+power returns, the UPS turns the outlets on again. The BIOS of each machine then
+turns the machine on.
+
+The nodes read their NUT password from `op://kubernetes/nut/password`. The
+monitor user on `expanse` uses `op://kubernetes/nut-upsmon/password`. To set up
+the UPS service on `expanse`:
+
+1. In TrueNAS, open the Services screen and edit the UPS service.
+2. Set the fields in this table. Leave the other fields empty or at their
+   default value.
+
+    | Field            | Value                                              |
+    | ---------------- | -------------------------------------------------- |
+    | Identifier       | `ups`                                              |
+    | UPS Mode         | Master                                             |
+    | Driver           | An APC entry for `snmp-ups`                        |
+    | Port or Hostname | `192.168.1.80`                                     |
+    | Monitor User     | `upsmon`                                           |
+    | Monitor Password | The value of `op://kubernetes/nut-upsmon/password` |
+    | Remote Monitor   | On                                                 |
+    | Shutdown Mode    | UPS goes on battery                                |
+    | Shutdown Timer   | `120`                                              |
+    | Power Off UPS    | Off                                                |
+    | Host Sync        | `15`                                               |
+
+3. Put these lines in Auxiliary Parameters (ups.conf):
+
+    ```text
+    community = public
+    snmp_version = v2c
+    mibs = apcc
+    ```
+
+4. Put this user in Extra Users. Use the value of
+   `op://kubernetes/nut/password` as the password.
+
+    ```text
+    [talos]
+        password = <value>
+        upsmon secondary
+    ```
+
+5. Save the configuration. Then turn on Running and Start Automatically.
+6. In a shell on `expanse`, run `upsc -c ups`. Make sure that the output lists
+   the addresses of the three nodes.
+
+Power Off UPS stays off. When it is on, `expanse` turns the UPS off at the end
+of its own shutdown. A node can need about 10 minutes to shut down, so that
+cut can stop a node before its shutdown completes.
+
+If utility power returns after the shutdown starts but before the battery is
+low, the outlets stay on. The machines then stay off. To turn them on, use one
+of these methods:
+
+- Press the power button on each node and on `expanse`.
+- Turn on the nodes from the JetKVMs. Then press the power button on `expanse`.
+- In UniFi, turn off the PDU outlets of the nodes and `expanse`. Then turn them
+  on again.
+- Power-cycle the UPS outlets from a host on the LAN with the command below.
+
+Use the PDU or the command only after the nodes and `expanse` are off. When an
+outlet gets power again, the BIOS turns its machine on. The command also turns
+off the network gear for a moment. The PDU turns off only the outlets that you
+select.
+
+```sh
+snmpset -v2c -c private 192.168.1.80 .1.3.6.1.4.1.318.1.1.1.6.2.2.0 i 2
+```
+
 ## Single source of truth
 
 The helmfiles define no chart versions and no values of their own. A template
