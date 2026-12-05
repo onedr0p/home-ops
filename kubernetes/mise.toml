@@ -37,14 +37,6 @@ arg "<ks>" help="Name of the Flux Kustomization"
 '''
 run = 'mise run //kubernetes:render-local-ks "$usage_ns" "$usage_ks" | kubectl delete -f -'
 
-[tasks.prune-pods]
-description = "Prune pods in Failed, Pending, or Succeeded state"
-run = '''
-for phase in Failed Pending Succeeded; do
-    kubectl delete pods -A --field-selector status.phase="$phase" --ignore-not-found=true
-done
-'''
-
 [tasks.sync]
 description = "Sync a resource"
 usage = '''
