@@ -25,3 +25,11 @@ spec:
           for: 5m
           labels:
             severity: critical
+
+        - alert: SwitchPortReceiveErrors
+          expr: increase_prometheus(ifInErrors[1h]) > 0
+          annotations:
+            summary: >-
+              {{ $labels.ifAlias }} on {{ $labels.target }} received {{ $value }} corrupted frames in the last hour
+          labels:
+            severity: critical
