@@ -218,6 +218,13 @@ spec:
       spec:
         retentionMaxDiskSpaceUsageBytes: 45GiB
         retentionPeriod: 1y
+        serviceSpec:
+          metadata:
+            name: vlsingle-syslog
+            annotations:
+              lbipam.cilium.io/ips: 192.168.69.125
+          spec:
+            type: LoadBalancer
         storage:
           storageClassName: ceph-block
           resources:
@@ -227,6 +234,10 @@ spec:
             apiGroup: kopiur.home-operations.com
             kind: Restore
             name: vlsingle
+        syslogSpec:
+          tcpListeners:
+            - listenPort: 5140
+              streamFields: '["hostname","app_name"]'
     vlagent:
       enabled: true
       spec:
