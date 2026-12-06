@@ -1,0 +1,19 @@
+---
+# yaml-language-server: $schema=https://k8s-schemas.home-operations.com/operator.victoriametrics.com/vmrule_v1beta1.json
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMRule
+metadata:
+  name: syslog-rules
+spec:
+  groups:
+    - name: syslog.rules
+      type: vlogs
+      interval: 5m
+      rules:
+        - alert: SyslogNotShipping
+          expr: '_time:7d {hostname=~".+"} | stats by (hostname) count() if (_time:2h) recent | filter recent:=0'
+          annotations:
+            summary: >-
+              {{ $labels.hostname }} sent no syslog to VictoriaLogs for 2 hours
+          labels:
+            severity: critical
