@@ -25,3 +25,11 @@ spec:
           for: 5m
           labels:
             severity: critical
+
+        - alert: SwitchPortReceiveErrors
+          expr: increase_prometheus(ifInErrors[1h]) > 0
+          annotations:
+            summary: >-
+              {{ or $labels.ifAlias $labels.ifName }} on {{ $labels.target }} reported {{ $value }} inbound packet errors in the last hour
+          labels:
+            severity: critical
