@@ -225,6 +225,15 @@ spec:
               lbipam.cilium.io/ips: 192.168.69.125
           spec:
             type: LoadBalancer
+            ports:
+              - name: syslog-tcp-0
+                protocol: TCP
+                port: 5140
+                targetPort: 5140
+              - name: syslog-udp-0
+                protocol: UDP
+                port: 5140
+                targetPort: 5140
         storage:
           storageClassName: ceph-block
           resources:
@@ -346,7 +355,7 @@ spec:
             rules:
               - alert: NetworkReceiveErrors
                 annotations:
-                  summary: Interface {{$labels.device}} on {{$labels.instance}} received {{$value}} corrupted frames in the last hour
+                  summary: Interface {{$labels.device}} on {{$labels.instance}} reported {{$value}} receive errors in the last hour
                 expr: increase_prometheus(node_network_receive_errs_total{job="node-exporter",device=~"en[op].+"}[1h]) > 0
                 labels:
                   severity: critical
