@@ -3,8 +3,45 @@
 apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
 metadata:
+  name: gatus-sidecar-database
+spec:
+  components:
+    - ../../../../components/cnpg
+    - ../../../../components/cnpg/initdb
+  dependsOn:
+    - name: cloudnative-pg-catalog
+      namespace: cnpg-system
+    - name: cloudnative-pg-plugin
+      namespace: cnpg-system
+  healthChecks:
+    - apiVersion: postgresql.cnpg.io/v1
+      kind: Cluster
+      name: gatus-postgres
+      namespace: o11y
+  healthCheckExprs:
+    - apiVersion: postgresql.cnpg.io/v1
+      kind: Cluster
+      current: status.conditions.exists(e, e.type == 'Ready' && e.status == 'True')
+  interval: 1h
+  path: ./kubernetes/apps/o11y/gatus-sidecar/database
+  postBuild:
+    substitute:
+      APP: gatus
+      CNPG_MAJOR: "19"
+  prune: true
+  sourceRef:
+    kind: ExternalArtifact
+    name: gatus-sidecar
+  targetNamespace: o11y
+---
+# yaml-language-server: $schema=https://k8s-schemas.home-operations.com/kustomize.toolkit.fluxcd.io/kustomization_v1.json
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
   name: gatus-sidecar
 spec:
+  dependsOn:
+    - name: gatus-sidecar-database
   interval: 1h
   path: ./kubernetes/apps/o11y/gatus-sidecar/app
   prune: true
