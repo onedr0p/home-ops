@@ -19,6 +19,12 @@ spec:
       delayStartSeconds: "5"
       env:
         TZ: America/New_York
+      extraEnv:
+        - name: POSTGRES_URI
+          valueFrom:
+            secretKeyRef:
+              name: gatus-postgres-app
+              key: uri
       envFrom:
         - secretRef:
             name: "{{ .Release.Name }}-secret"
@@ -46,10 +52,6 @@ spec:
           path: config.yaml
         - key: buddy.yaml
           path: buddy.yaml
-    persistence:
-      enabled: true
-      storageClass: ceph-block
-      size: 5Gi
     resources:
       requests:
         cpu: 100m
