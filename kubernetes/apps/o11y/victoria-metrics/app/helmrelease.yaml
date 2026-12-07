@@ -367,3 +367,14 @@ spec:
                 expr: increase_prometheus(node_network_carrier_changes_total{job="node-exporter",device=~"en[op].+"}[15m]) > 0 and on (instance) (time() - node_boot_time_seconds{job="node-exporter"}) > 3600
                 labels:
                   severity: critical
+      jetkvm-rules:
+        groups:
+          - name: jetkvm
+            rules:
+              - alert: JetKvmDcPowerOff
+                annotations:
+                  summary: The DC power output of {{$labels.instance}} is off, so its node has no power
+                expr: jetkvm_dc_power_state{job="jetkvm"} == 0
+                for: 5m
+                labels:
+                  severity: critical
