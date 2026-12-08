@@ -90,7 +90,7 @@ spec:
             - receiver: pushover
               matchers: ['severity = "critical"']
         inhibit_rules:
-          - equal: ["alertname", "namespace"]
+          - equal: ["alertname", "namespace", "instance", "device", "ifName"]
             source_matchers: ['severity = "critical"']
             target_matchers: ['severity = "warning"']
         receivers:
@@ -359,8 +359,23 @@ spec:
             rules:
               - alert: NetworkReceiveErrors
                 annotations:
-                  summary: Interface {{$labels.device}} on {{$labels.instance}} reported {{$value}} receive errors in the last hour
+                  summary: Interface {{$labels.device}} on {{$labels.instance}} reported {{$value | humanize}} receive errors in the last hour
                 expr: increase_prometheus(node_network_receive_errs_total{job="node-exporter",device=~"en[op].+"}[1h]) > 0
+                keep_firing_for: 6h
+                labels:
+                  severity: warning
+              - alert: NetworkReceiveErrors
+                annotations:
+                  summary: Interface {{$labels.device}} on {{$labels.instance}} dropped {{$value | humanizePercentage}} of received packets as errors in the last 15 minutes
+                expr: |-
+                  increase_prometheus(node_network_receive_errs_total{job="node-exporter",device=~"en[op].+"}[15m])
+                  /
+                  (
+                    increase_prometheus(node_network_receive_packets_total{job="node-exporter",device=~"en[op].+"}[15m])
+                    + increase_prometheus(node_network_receive_errs_total{job="node-exporter",device=~"en[op].+"}[15m])
+                  ) > 0.0001
+                  and
+                  increase_prometheus(node_network_receive_errs_total{job="node-exporter",device=~"en[op].+"}[15m]) > 100
                 labels:
                   severity: critical
               - alert: NetworkLinkFlap
