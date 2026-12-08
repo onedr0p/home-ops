@@ -90,8 +90,19 @@ spec:
             - receiver: pushover
               matchers: ['severity = "critical"']
         inhibit_rules:
+          - equal: ["alertname", "namespace"]
+            source_matchers:
+              [
+                'severity = "critical"',
+                'alertname !~ "NetworkReceiveErrors|SwitchPortReceiveErrors"',
+              ]
+            target_matchers: ['severity = "warning"']
           - equal: ["alertname", "namespace", "instance", "device", "ifName"]
-            source_matchers: ['severity = "critical"']
+            source_matchers:
+              [
+                'severity = "critical"',
+                'alertname =~ "NetworkReceiveErrors|SwitchPortReceiveErrors"',
+              ]
             target_matchers: ['severity = "warning"']
         receivers:
           - name: blackhole
@@ -359,7 +370,7 @@ spec:
             rules:
               - alert: NetworkReceiveErrors
                 annotations:
-                  summary: Interface {{$labels.device}} on {{$labels.instance}} reported {{$value | humanize}} receive errors in the last hour
+                  summary: Interface {{$labels.device}} on {{$labels.instance}} reported {{$value | humanize}} receive errors in one hour
                 expr: increase_prometheus(node_network_receive_errs_total{job="node-exporter",device=~"en[op].+"}[1h]) > 0
                 keep_firing_for: 6h
                 labels:
