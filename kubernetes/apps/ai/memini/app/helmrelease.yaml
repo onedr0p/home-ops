@@ -15,6 +15,7 @@ spec:
   values:
     controllers:
       main:
+        type: deployment
         annotations:
           reloader.stakater.com/auto: "true"
         containers:
@@ -22,9 +23,15 @@ spec:
             image:
               repository: ghcr.io/eleboucher/memini
             env:
+              MEMINI_BACKEND: postgres
               MEMINI_EMBED_BASE_URL: https://openrouter.ai/api/v1
               MEMINI_EMBED_MODEL: openai/text-embedding-3-small
               MEMINI_CLIENT_DEFAULTS: '{"namespace_scope":"owner_tree"}'
+              MEMINI_POSTGRES_DSN:
+                valueFrom:
+                  secretKeyRef:
+                    name: memini-postgres-app
+                    key: uri
             envFrom:
               - secretRef:
                   name: "{{ .Release.Name }}-secret"
@@ -33,19 +40,6 @@ spec:
                 cpu: 10m
               limits:
                 memory: 512Mi
-        statefulset:
-          podManagementPolicy: Parallel
-          volumeClaimTemplates:
-            - name: config
-              accessMode: ReadWriteOnce
-              size: 5Gi
-              storageClass: ceph-block
-              dataSourceRef:
-                apiGroup: kopiur.home-operations.com
-                kind: Restore
-                name: "{{ .Release.Name }}"
-              globalMounts:
-                - path: /data
     route:
       main:
         enabled: true

@@ -1,0 +1,59 @@
+---
+# yaml-language-server: $schema=https://k8s-schemas.home-operations.com/kustomize.toolkit.fluxcd.io/kustomization_v1.json
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: memini-database
+spec:
+  components:
+    - ../../../../components/cnpg
+    - ../../../../components/cnpg/initdb
+    - ../../../../components/cnpg/vchord
+  dependsOn:
+    - name: cloudnative-pg-catalog
+      namespace: cnpg-system
+    - name: cloudnative-pg-plugin
+      namespace: cnpg-system
+  healthChecks:
+    - apiVersion: postgresql.cnpg.io/v1
+      kind: Cluster
+      name: memini-postgres
+      namespace: ai
+    - apiVersion: postgresql.cnpg.io/v1
+      kind: Database
+      name: memini
+      namespace: ai
+  healthCheckExprs:
+    - apiVersion: postgresql.cnpg.io/v1
+      kind: Cluster
+      current: status.conditions.exists(e, e.type == 'Ready' && e.status == 'True')
+    - apiVersion: postgresql.cnpg.io/v1
+      kind: Database
+      current: has(status.applied) && status.applied
+  interval: 1h
+  path: ./kubernetes/apps/ai/memini/database
+  postBuild:
+    substitute:
+      APP: memini
+      CNPG_MAJOR: "19"
+  prune: true
+  sourceRef:
+    kind: ExternalArtifact
+    name: memini
+  targetNamespace: ai
+---
+# yaml-language-server: $schema=https://k8s-schemas.home-operations.com/kustomize.toolkit.fluxcd.io/kustomization_v1.json
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: memini
+spec:
+  dependsOn:
+    - name: memini-database
+  interval: 1h
+  path: ./kubernetes/apps/ai/memini/app
+  prune: true
+  sourceRef:
+    kind: ExternalArtifact
+    name: memini
+  targetNamespace: ai
