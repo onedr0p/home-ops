@@ -27,9 +27,31 @@ spec:
             severity: critical
 
         - alert: SwitchPortReceiveErrors
-          expr: increase_prometheus(ifInErrors[1h]) > 0
+          expr: |-
+            max without (pod, container, endpoint, service) (increase_prometheus(ifInErrors{job="snmp-exporter",ifName=~"0/[0-9]+|eth[0-9]+"}[1h])) > 0
           annotations:
             summary: >-
-              {{ or $labels.ifAlias $labels.ifName }} on {{ $labels.target }} reported {{ $value }} inbound packet errors in the last hour
+              {{ or $labels.ifAlias $labels.ifName }} on {{ $labels.target }} reported {{ $value | humanize }} inbound packet errors in one hour
+          keep_firing_for: 6h
+          labels:
+            severity: warning
+
+        - alert: SwitchPortReceiveErrors
+          expr: |-
+            max without (pod, container, endpoint, service) (
+              increase_prometheus(ifInErrors{job="snmp-exporter",ifName=~"0/[0-9]+|eth[0-9]+"}[15m])
+              /
+              (
+                increase_prometheus(ifHCInUcastPkts{job="snmp-exporter",ifName=~"0/[0-9]+|eth[0-9]+"}[15m])
+                + increase_prometheus(ifHCInMulticastPkts{job="snmp-exporter",ifName=~"0/[0-9]+|eth[0-9]+"}[15m])
+                + increase_prometheus(ifHCInBroadcastPkts{job="snmp-exporter",ifName=~"0/[0-9]+|eth[0-9]+"}[15m])
+                + increase_prometheus(ifInErrors{job="snmp-exporter",ifName=~"0/[0-9]+|eth[0-9]+"}[15m])
+              )
+            ) > 0.0001
+            and
+            max without (pod, container, endpoint, service) (increase_prometheus(ifInErrors{job="snmp-exporter",ifName=~"0/[0-9]+|eth[0-9]+"}[15m])) > 100
+          annotations:
+            summary: >-
+              {{ or $labels.ifAlias $labels.ifName }} on {{ $labels.target }} dropped {{ $value | humanizePercentage }} of inbound packets as errors in the last 15 minutes
           labels:
             severity: critical

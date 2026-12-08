@@ -11,9 +11,14 @@ spec:
       interval: 5m
       rules:
         - alert: SyslogNotShipping
-          expr: '_time:7d {hostname=~".+"} -cef.version:* | stats by (hostname) count() if (_time:2h) recent | filter recent:=0'
+          expr: >-
+            _time:7d3h {hostname=~".+"} -cef.version:*
+            | stats by (hostname, _time:1h) count() lines
+            | stats by (hostname) count() active_hours, count() if (_time:3h) recent_hours
+            | filter active_hours:>=12 recent_hours:=0
+            | fields hostname, recent_hours
           annotations:
             summary: >-
-              {{ $labels.hostname }} sent no syslog to VictoriaLogs for 2 hours
+              {{ $labels.hostname }} sent no syslog to VictoriaLogs for at least 2 hours
           labels:
             severity: critical
