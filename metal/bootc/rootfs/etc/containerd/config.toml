@@ -1,0 +1,20 @@
+version = 4
+
+[plugins.'io.containerd.cri.v1.images']
+  discard_unpacked_layers = false
+
+[plugins.'io.containerd.cri.v1.images'.registry]
+  config_path = '/etc/cri/conf.d/hosts'
+
+[plugins.'io.containerd.cri.v1.runtime']
+  device_ownership_from_security_context = true
+
+[plugins.'io.containerd.cri.v1.runtime'.containerd.runtimes.runc.options]
+  SystemdCgroup = true
+
+[plugins.'io.containerd.cri.v1.runtime'.containerd.runtimes.runsc]
+  runtime_type = 'io.containerd.runsc.v1'
+
+[plugins.'io.containerd.cri.v1.runtime'.containerd.runtimes.runsc.options]
+  TypeUrl = 'io.containerd.runsc.v1.options'
+  ConfigPath = '/etc/containerd/runsc.toml'

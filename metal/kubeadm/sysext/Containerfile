@@ -1,0 +1,27 @@
+FROM quay.io/fedora/fedora:45
+
+RUN dnf -y install erofs-utils
+
+# renovate: datasource=docker depName=registry.k8s.io/kube-apiserver
+ARG KUBERNETES_VERSION=v1.37.3
+# renovate: datasource=github-releases depName=kubernetes-sigs/cri-tools
+ARG CRI_TOOLS_VERSION=v1.37.0
+
+# The name in extension-release.kubernetes must match the kubernetes.raw link that activates the image
+RUN set -euo pipefail; \
+    mkdir -p /sysext/usr/bin /sysext/usr/lib/extension-release.d /image; \
+    cd /sysext/usr/bin; \
+    for bin in kubeadm kubectl kubelet; do \
+        url="https://dl.k8s.io/${KUBERNETES_VERSION}/bin/linux/amd64/${bin}"; \
+        curl -fsSLO "${url}"; \
+        echo "$(curl -fsSL "${url}.sha256")  ${bin}" | sha256sum -c -; \
+    done; \
+    url="https://github.com/kubernetes-sigs/cri-tools/releases/download/${CRI_TOOLS_VERSION}/crictl-${CRI_TOOLS_VERSION}-linux-amd64.tar.gz"; \
+    curl -fsSLo /tmp/crictl.tar.gz "${url}"; \
+    echo "$(curl -fsSL "${url}.sha256")  /tmp/crictl.tar.gz" | sha256sum -c -; \
+    tar -xzf /tmp/crictl.tar.gz crictl; \
+    chmod 0755 kubeadm kubectl kubelet crictl; \
+    printf '%s\n' 'ID=_any' 'ARCHITECTURE=x86-64' >/sysext/usr/lib/extension-release.d/extension-release.kubernetes; \
+    mkfs.erofs -zlz4hc "/image/kubernetes-${KUBERNETES_VERSION}-x86-64.raw" /sysext
+
+CMD cp /image/*.raw /out/

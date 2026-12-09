@@ -1,0 +1,26 @@
+FROM localhost/home-ops-node
+
+RUN set -euo pipefail; \
+    dnf -y install \
+        dracut-live \
+        grub2-efi-x64-cdboot \
+        isomd5sum \
+        python3 \
+        squashfs-tools \
+        xorriso; \
+    rm -rf /run/dnf /var/cache/ldconfig /var/cache/libdnf5 /var/lib/dnf /var/log/dnf5.log; \
+    mkdir -p /boot/efi; \
+    cp -ra /usr/lib/efi/*/*/EFI /boot/efi
+
+RUN set -euo pipefail; \
+    kver="$(rpm -q --qf '%{VERSION}-%{RELEASE}.%{ARCH}' kernel-core)"; \
+    DRACUT_NO_XATTR=1 dracut --force --no-hostonly --add dmsquash-live "/usr/lib/modules/${kver}/initramfs.img" "${kver}"; \
+    systemctl mask \
+        bootloader-update.service \
+        containerd.service \
+        kubelet.service \
+        NetworkManager.service \
+        NetworkManager-wait-online.service \
+        systemd-journal-upload.service
+
+COPY rootfs/ /

@@ -1,0 +1,176 @@
+[tasks.build]
+description = "Build the node image"
+usage = '''
+arg "[args]" var=#true help="Extra arguments for podman build"
+'''
+run = '''
+eval "args=(${usage_args:-})"
+podman=(podman)
+if [[ "$(podman info --format json | jq -r .host.security.rootless)" == "true" ]]; then
+    podman=(sudo podman)
+fi
+"${podman[@]}" build --platform linux/amd64 --pull=newer --tag home-ops-node:build "${args[@]}" .
+"${podman[@]}" run --rm --privileged --platform linux/amd64 \
+    --security-opt label=type:unconfined_t \
+    --volume /var/lib/containers/storage:/var/lib/containers/storage \
+    home-ops-node:build \
+    /usr/libexec/bootc-base-imagectl rechunk localhost/home-ops-node:build localhost/home-ops-node
+'''
+
+[tasks.test]
+description = "Boot the node image in a virtual machine and make sure that systemd reaches the running state"
+depends = ["build"]
+run = '''
+podman=(podman)
+bcvk=(bcvk)
+if [[ "$(podman info --format json | jq -r .host.security.rootless)" == "true" ]]; then
+    podman=(sudo podman)
+    bcvk=(sudo "$(command -v bcvk)")
+fi
+"${podman[@]}" build --platform linux/amd64 --tag metal-vm vm
+"${bcvk[@]}" ephemeral test-basic localhost/metal-vm
+'''
+
+[tasks.push]
+description = "Push the node image to the registry"
+usage = 'arg "[tag]" var=#true help="Tags to push next to latest"'
+run = '''
+eval "tags=(${usage_tag:-})"
+podman=(podman)
+if [[ "$(podman info --format json | jq -r .host.security.rootless)" == "true" ]]; then
+    podman=(sudo podman)
+fi
+for tag in latest "${tags[@]}"; do
+    "${podman[@]}" push localhost/home-ops-node "ghcr.io/onedr0p/home-ops-node:${tag}"
+done
+'''
+
+[tasks.iso]
+description = "Build the installer ISO"
+depends = ["build"]
+run = '''
+podman=(podman)
+if [[ "$(podman info --format json | jq -r .host.security.rootless)" == "true" ]]; then
+    podman=(sudo podman)
+fi
+# renovate: datasource=docker depName=ghcr.io/osbuild/image-builder-cli
+image_builder_version="v92.0.0"
+"${podman[@]}" build --platform linux/amd64 --tag metal installer
+"${podman[@]}" run --rm --privileged --platform linux/amd64 \
+    --security-opt label=type:unconfined_t \
+    --volume /var/lib/containers/storage:/var/lib/containers/storage \
+    --volume "${PWD}:/output" \
+    "ghcr.io/osbuild/image-builder-cli:${image_builder_version}" build \
+    --bootc-ref localhost/metal \
+    --bootc-installer-payload-ref localhost/home-ops-node \
+    --bootc-default-fs xfs \
+    --output-dir /output \
+    --output-name metal \
+    generic-iso
+'''
+
+[tasks.install]
+description = "Install the node image on a node booted from the installer ISO"
+extends = "node"
+usage = 'arg "<node>" help="Node to install"'
+confirm = { message = "Wipe the system disk of {{ usage.node }} and install the node image?", default = "no" }
+# The live ISO makes new SSH host keys on every boot
+run = '''
+ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null "core@${usage_node}" sudo /usr/libexec/metal
+mise run //:log info "Installed the node image. Unmount the ISO, then reboot the node." node "$usage_node"
+'''
+
+# The client release must match the TrueNAS version of expanse, which serves a self-signed certificate
+# TrueNAS allows 20 logins a minute, so each task makes all its calls in one session
+[tasks.iso-upload]
+description = "Copy the installer ISO to the ceres/ISOs dataset on expanse"
+run = '''
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# dependencies = ["truenas_api_client @ git+https://github.com/truenas/api_client.git@TS-27.0.0-RC.1"]
+# ///
+import json
+import os
+import subprocess
+from truenas_api_client import Client
+
+data = json.dumps({"method": "filesystem.put", "params": ["/mnt/ceres/ISOs/metal.iso"]})
+with Client(uri="wss://expanse.internal/api/current", verify_ssl=False) as c:
+    c.login_with_api_key(os.environ["TRUENAS_USERNAME"], os.environ["TRUENAS_API_KEY"])
+    token = c.call("auth.generate_token")
+    upload = subprocess.run(
+        ["curl", "--fail-with-body", "--insecure", "--silent", "--show-error",
+         "--form-string", f"data={data}", "--form", "file=@metal.iso",
+         f"https://expanse.internal/_upload?auth_token={token}"],
+        check=True, capture_output=True, text=True,
+    )
+    c.call("core.job_wait", json.loads(upload.stdout)["job_id"], job=True)
+print("Copied metal.iso to /mnt/ceres/ISOs on expanse")
+'''
+
+[tasks.vm-create]
+description = "Create a virtual machine on expanse for a test node"
+usage = '''
+arg "<name>" help="Name of the virtual machine"
+flag "--cores <cores>" default="2" help="CPU cores"
+flag "--memory <memory>" default="4096" help="Memory in MiB"
+flag "--disk <disk>" default="20" help="Disk size in GiB, thin provisioned"
+flag "--iso" help="Attach the installer ISO that iso-upload copied to expanse"
+'''
+run = '''
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# dependencies = ["truenas_api_client @ git+https://github.com/truenas/api_client.git@TS-27.0.0-RC.1"]
+# ///
+import os
+from truenas_api_client import Client
+
+name = os.environ["usage_name"]
+zvol = f"ceres/VMs/{name}"
+with Client(uri="wss://expanse.internal/api/current", verify_ssl=False) as c:
+    c.login_with_api_key(os.environ["TRUENAS_USERNAME"], os.environ["TRUENAS_API_KEY"])
+    vm = c.call("vm.create", {
+        "name": name,
+        "description": "metal",
+        "cpu_mode": "HOST-PASSTHROUGH",
+        "cores": int(os.environ["usage_cores"]),
+        "memory": int(os.environ["usage_memory"]),
+        "autostart": False,
+        "ensure_display_device": False,
+    })
+    c.call("pool.dataset.create", {
+        "name": zvol,
+        "type": "VOLUME",
+        "volsize": int(os.environ["usage_disk"]) * 1024**3,
+        "sparse": True,
+    })
+    c.call("vm.device.create", {"vm": vm["id"], "attributes": {"dtype": "DISK", "path": f"/dev/zvol/{zvol}", "type": "VIRTIO"}})
+    c.call("vm.device.create", {"vm": vm["id"], "attributes": {"dtype": "NIC", "type": "VIRTIO", "nic_attach": "br0"}})
+    if os.environ.get("usage_iso") == "true":
+        c.call("vm.device.create", {"vm": vm["id"], "attributes": {"dtype": "CDROM", "path": "/mnt/ceres/ISOs/metal.iso"}})
+print(f"Created the virtual machine {name} with the id {vm['id']}")
+'''
+
+# The description filter keeps the task away from virtual machines that vm-create did not make
+[tasks.vm-delete]
+description = "Delete a test virtual machine on expanse and its disk"
+usage = 'arg "<name>" help="Name of the virtual machine"'
+confirm = { message = "Delete the virtual machine {{ usage.name }} and its disk on expanse?", default = "no" }
+run = '''
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# dependencies = ["truenas_api_client @ git+https://github.com/truenas/api_client.git@TS-27.0.0-RC.1"]
+# ///
+import os
+import sys
+from truenas_api_client import Client
+
+name = os.environ["usage_name"]
+with Client(uri="wss://expanse.internal/api/current", verify_ssl=False) as c:
+    c.login_with_api_key(os.environ["TRUENAS_USERNAME"], os.environ["TRUENAS_API_KEY"])
+    vms = c.call("vm.query", [["name", "=", name], ["description", "=", "metal"]])
+    if not vms:
+        sys.exit(f"No test virtual machine has the name {name}")
+    c.call("vm.delete", vms[0]["id"], {"zvols": True, "force": True})
+print(f"Deleted the virtual machine {name}")
+'''

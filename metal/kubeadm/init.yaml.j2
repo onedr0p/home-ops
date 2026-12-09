@@ -1,0 +1,56 @@
+---
+apiVersion: kubeadm.k8s.io/v1beta4
+kind: InitConfiguration
+nodeRegistration:
+  kubeletExtraArgs:
+    # Without it, the kubelet takes the first address of its hostname, which can be cilium_host
+    - name: node-ip
+      value: {{ node_ip }}
+    - name: node-labels
+      value: node.kubernetes.io/gpu=true,topology.kubernetes.io/region=main,topology.kubernetes.io/zone=m
+  taints: []
+skipPhases:
+  - addon/coredns
+  - addon/kube-proxy
+---
+apiVersion: kubeadm.k8s.io/v1beta4
+kind: ClusterConfiguration
+clusterName: main
+controlPlaneEndpoint: 127.0.0.1:7445
+kubernetesVersion: {{ kubernetes_version }}
+networking:
+  podSubnet: 10.42.0.0/16
+  serviceSubnet: 10.43.0.0/16
+apiServer:
+  certSANs:
+    - k8s.internal
+  extraArgs:
+    - name: enable-aggregator-routing
+      value: "true"
+    - name: encryption-provider-config
+      value: /etc/kubernetes/pki/encryption-config.yaml
+    - name: feature-gates
+      value: CrossNamespaceVolumeDataSource=true
+controllerManager:
+  extraArgs:
+    - name: bind-address
+      value: 0.0.0.0
+    - name: feature-gates
+      value: CrossNamespaceVolumeDataSource=true
+scheduler:
+  extraArgs:
+    - name: bind-address
+      value: 0.0.0.0
+    - name: config
+      value: /etc/kubernetes/scheduler-config.yaml
+  extraVolumes:
+    - name: scheduler-config
+      hostPath: /etc/kubernetes/scheduler-config.yaml
+      mountPath: /etc/kubernetes/scheduler-config.yaml
+      pathType: File
+      readOnly: true
+etcd:
+  local:
+    extraArgs:
+      - name: listen-metrics-urls
+        value: http://0.0.0.0:2381

@@ -1,0 +1,77 @@
+# renovate: datasource=github-tags depName=LINBIT/drbd
+ARG DRBD_VERSION=9.3.5
+
+FROM quay.io/fedora/fedora-bootc:45 AS base
+
+FROM base AS drbd
+
+ARG DRBD_VERSION
+
+# kernel-devel leaves the updates repo once a newer kernel ships, so fall back to the Koji build
+RUN set -euo pipefail; \
+    version="$(rpm -q --qf '%{VERSION}' kernel-core)"; \
+    release="$(rpm -q --qf '%{RELEASE}' kernel-core)"; \
+    kver="${version}-${release}.x86_64"; \
+    dnf -y install "kernel-devel-${kver}" || \
+        dnf -y install "https://kojipkgs.fedoraproject.org/packages/kernel/${version}/${release}/x86_64/kernel-devel-${kver}.rpm"; \
+    dnf -y install coccinelle diffutils elfutils-libelf-devel gcc make patch perl python3; \
+    mkdir /src; \
+    curl -fsSL "https://pkg.linbit.com/downloads/drbd/9/drbd-${DRBD_VERSION}.tar.gz" | tar -xz -C /src --strip-components=1; \
+    make -C /src -j"$(nproc)" KVER="${kver}" KDIR="/usr/src/kernels/${kver}" SPAAS=false module; \
+    install -D -m 0644 -t "/out/usr/lib/modules/${kver}/updates/drbd" /src/drbd/build-current/*.ko
+
+FROM base
+
+RUN set -euo pipefail; \
+    dnf -y remove NetworkManager; \
+    rm /usr/lib/dracut/dracut.conf.d/50-bootc-clevis.conf; \
+    dnf -y install \
+        conntrack-tools \
+        containerd \
+        ethtool \
+        haproxy \
+        iproute-tc \
+        iptables-nft \
+        nfs-utils \
+        nut-client \
+        socat \
+        systemd-journal-remote \
+        systemd-networkd; \
+    rm -rf /run/dnf /run/nut /run/selinux-policy /var/cache/ldconfig /var/cache/libdnf5 /var/lib/dnf /var/lib/haproxy /var/lib/private /var/lib/systemd/journal-upload /var/lib/systemd/migrated /var/log/dnf5.log
+
+# renovate: datasource=github-releases depName=google/gvisor
+ARG GVISOR_VERSION=20261130.0
+RUN set -euo pipefail; \
+    url="https://github.com/google/gvisor/releases/download/release-${GVISOR_VERSION}"; \
+    curl -fsSLo /tmp/gvisor-x86_64.tar.zstd "${url}/gvisor-x86_64.tar.zstd"; \
+    curl -fsSL "${url}/SHA256SUMS" | grep -E ' gvisor-x86_64\.tar\.zstd$' | (cd /tmp && sha256sum -c -); \
+    mkdir -p /usr/lib/gvisor; \
+    tar --zstd -xf /tmp/gvisor-x86_64.tar.zstd -C /usr/lib/gvisor; \
+    rm /tmp/gvisor-x86_64.tar.zstd; \
+    ln -s ../lib/gvisor/containerd-shim-runsc-v1 /usr/bin/containerd-shim-runsc-v1; \
+    /usr/lib/gvisor/runsc --version
+
+# Cilium installs its CNI plugin into /opt/cni/bin, which must stay writable on a booted node
+RUN rmdir /opt && ln -s var/opt /opt
+
+ARG SSH_KEYS_URL=https://github.com/onedr0p.keys
+RUN mkdir -p /usr/share/ssh-keys && \
+    curl -fsSL "${SSH_KEYS_URL}" >/usr/share/ssh-keys/core.keys && \
+    test -s /usr/share/ssh-keys/core.keys
+
+COPY rootfs/ /
+COPY --from=drbd /out/ /
+
+# The stock update timer reboots each node on its own schedule, so upgrades run by hand
+# The ESP automount on /boot makes ostree before 2026.7 drop a staged update at shutdown (bootc-dev/bootc#2402)
+ARG DRBD_VERSION
+RUN set -euo pipefail; \
+    kver="$(rpm -q --qf '%{VERSION}-%{RELEASE}.%{ARCH}' kernel-core)"; \
+    depmod -a "${kver}"; \
+    test "$(modinfo -k "${kver}" -F version drbd)" = "${DRBD_VERSION}"; \
+    chmod 0440 /etc/sudoers.d/core; \
+    systemctl enable containerd.service haproxy.service kubelet.service systemd-journal-upload.service systemd-networkd.service; \
+    systemctl mask boot.automount bootc-fetch-apply-updates.timer; \
+    containerd config dump >/dev/null
+
+RUN bootc container lint --fatal-warnings

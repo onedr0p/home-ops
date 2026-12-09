@@ -137,6 +137,20 @@
       matchUpdateTypes: ["major"],
       enabled: false,
     },
+    // Versioning rules
+    {
+      description: "DRBD tags carry a drbd- prefix, and the 10.x tags are alphas",
+      matchDatasources: ["github-tags"],
+      matchPackageNames: ["LINBIT/drbd"],
+      extractVersion: "^drbd-(?<version>9\\.\\d+\\.\\d+)$",
+    },
+    {
+      description: "gVisor releases are dated tags with a release- prefix",
+      matchDatasources: ["github-releases"],
+      matchPackageNames: ["google/gvisor"],
+      extractVersion: "^release-(?<version>.+)$",
+      versioning: "loose",
+    },
     // Labeling rules
     {
       matchUpdateTypes: ["major"],

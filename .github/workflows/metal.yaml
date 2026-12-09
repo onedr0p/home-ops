@@ -1,0 +1,179 @@
+---
+# yaml-language-server: $schema=https://json.schemastore.org/github-workflow.json
+name: Metal
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - .github/workflows/metal.yaml
+      - metal/bootc/**
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: 0 0 * * 1
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  # renovate: datasource=github-releases depName=bootc-dev/bcvk
+  BCVK_VERSION: "0.22.0"
+
+jobs:
+  filter:
+    if: ${{ github.event_name == 'pull_request' }}
+    name: Filter
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      bootc: ${{ steps.changed-files.outputs.bootc_any_changed }}
+      sysext: ${{ steps.changed-files.outputs.sysext_any_changed }}
+    steps:
+      - name: Get Changed Files
+        id: changed-files
+        uses: tj-actions/changed-files@9426d40962ed5378910ee2e21d5f8c6fcbf2dd96 # v47.0.6
+        with:
+          files_yaml: |
+            bootc:
+              - .github/workflows/metal.yaml
+              - .mise/config.toml
+              - metal/bootc/**
+            sysext:
+              - .github/workflows/metal.yaml
+              - .mise/config.toml
+              - metal/kubeadm/mise.toml
+              - metal/kubeadm/sysext/**
+
+  bootc:
+    if: ${{ needs.filter.outputs.bootc == 'true' }}
+    needs: filter
+    name: Bootc
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Mise
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          cache: false
+          install: false
+
+      - name: Setup Virtualization
+        uses: bootc-dev/actions/bootc-host-setup@c78abd4fc030553decd311b30e2a12694b9ce82d # main
+        with:
+          libvirt: true
+
+      - name: Build Image
+        run: mise run //metal/bootc:build
+
+      - name: Test Image
+        env:
+          MISE_GITHUB_TOKEN: ${{ github.token }}
+        run: mise run --skip-deps --tool "github:bootc-dev/bcvk@${BCVK_VERSION}" //metal/bootc:test
+
+  sysext:
+    if: ${{ needs.filter.outputs.sysext == 'true' }}
+    needs: filter
+    name: Sysext
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Mise
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          cache: false
+          install: false
+
+      - name: Build Sysext
+        run: mise run //metal/kubeadm:sysext
+
+  publish:
+    if: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+    name: Publish
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Mise
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          cache: false
+          install: false
+
+      - name: Setup Virtualization
+        uses: bootc-dev/actions/bootc-host-setup@c78abd4fc030553decd311b30e2a12694b9ce82d # main
+        with:
+          libvirt: true
+
+      - name: Build Image
+        env:
+          TASK: ${{ github.event_name == 'workflow_dispatch' && 'iso' || 'build' }}
+        run: mise run "//metal/bootc:${TASK}"
+
+      - name: Test Image
+        env:
+          MISE_GITHUB_TOKEN: ${{ github.token }}
+        run: mise run --skip-deps --tool "github:bootc-dev/bcvk@${BCVK_VERSION}" //metal/bootc:test
+
+      # The tasks run podman with sudo on the runner, so the push reads the credentials of root
+      - name: Login to GHCR
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: sudo podman login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<<"$GITHUB_TOKEN"
+
+      - name: Push Image
+        run: mise run //metal/bootc:push "$GITHUB_SHA"
+
+      - name: Upload ISO
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: metal
+          path: metal/bootc/metal.iso
+          if-no-files-found: error
+
+  status:
+    if: ${{ !cancelled() }}
+    name: Metal Success
+    needs:
+      - bootc
+      - filter
+      - publish
+      - sysext
+    runs-on: ubuntu-26.04
+    permissions: {}
+    steps:
+      - name: Any jobs failed?
+        if: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
+        run: exit 1
+
+      - name: All jobs passed or skipped?
+        if: ${{ !(contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
+        env:
+          RESULTS: ${{ toJSON(needs.*.result) }}
+        run: echo "All jobs passed or skipped" && echo "$RESULTS"

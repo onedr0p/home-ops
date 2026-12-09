@@ -1,0 +1,16 @@
+---
+apiVersion: kubeadm.k8s.io/v1beta4
+kind: UpgradeConfiguration
+apply:
+  kubernetesVersion: {{ kubernetes_version }}
+  # Helm manages CoreDNS, and kubeadm runs these checks even when it skips the CoreDNS phase
+  ignorePreflightErrors:
+    - CoreDNSMigration
+    - CoreDNSUnsupportedPlugins
+  skipPhases:
+    - addon/coredns
+    - addon/kube-proxy
+node:
+  skipPhases:
+    - addon/coredns
+    - addon/kube-proxy

@@ -1,0 +1,148 @@
+[tasks.gen-pki]
+description = "Create the cluster CAs and store them in 1Password"
+confirm = { message = "Create new cluster CAs in 1Password?", default = "no" }
+depends = ["sysext"]
+run = '''
+if op document get kubeadm --vault kubernetes >/dev/null 2>&1; then
+    mise run //:log fatal "The kubeadm document already exists in 1Password. Delete it first to replace the CAs."
+fi
+podman run --rm --platform linux/amd64 --env PATH=/sysext/usr/bin:/usr/bin localhost/kubernetes-sysext bash -c '
+    set -euo pipefail
+    umask 077
+    version="$(kubeadm version -o short)"
+    for phase in ca front-proxy-ca etcd-ca sa; do
+        kubeadm init phase certs "${phase}" --cert-dir /tmp/pki --kubernetes-version "${version}" >&2
+    done
+    cat >/tmp/pki/encryption-config.yaml <<EOF
+apiVersion: apiserver.config.k8s.io/v1
+kind: EncryptionConfiguration
+resources:
+  - resources:
+      - secrets
+    providers:
+      - secretbox:
+          keys:
+            - name: key1
+              secret: $(head -c 32 /dev/urandom | base64)
+      - identity: {}
+EOF
+    tar -C /tmp/pki -c .
+' | op document create - --title kubeadm --vault kubernetes --file-name pki.tar
+'''
+
+[tasks.sysext]
+description = "Build the system extension with kubelet, kubeadm, kubectl and crictl"
+run = '''
+rm -f sysext/*.raw
+podman build --platform linux/amd64 --tag localhost/kubernetes-sysext sysext
+podman run --rm --platform linux/amd64 --security-opt label=disable --volume "${PWD}/sysext:/out" localhost/kubernetes-sysext
+'''
+
+[tasks.prepare-node]
+description = "Copy the hostname, the CAs, the scheduler configuration, the UPS monitor configuration, the API server list and the Kubernetes system extension to a node"
+extends = "node"
+depends = ["sysext"]
+usage = 'arg "<node>" help="Node to prepare"'
+run = '''
+ssh "core@${usage_node}" sudo hostnamectl set-hostname "${usage_node}"
+op document get kubeadm --vault kubernetes |
+    ssh "core@${usage_node}" "sudo install -d -m 0700 /etc/kubernetes/pki && sudo tar -x -C /etc/kubernetes/pki"
+ssh "core@${usage_node}" "sudo tee /etc/kubernetes/scheduler-config.yaml >/dev/null" <scheduler-config.yaml
+op inject --in-file upsmon.conf |
+    ssh "core@${usage_node}" "sudo tee /etc/ups/upsmon.conf >/dev/null && sudo systemctl enable nut.target nut-monitor.service && sudo systemctl reload-or-restart nut-monitor.service"
+mise run //metal/kubeadm:haproxy "$usage_node"
+mise run //metal/kubeadm:activate-sysext "$usage_node"
+'''
+
+[tasks.haproxy]
+description = "Copy the API server list for HAProxy to a node"
+extends = "node"
+usage = 'arg "<node>" help="Node to update"'
+run = '''
+ssh "core@${usage_node}" "sudo tee /etc/haproxy/conf.d/kube-apiservers.cfg >/dev/null && sudo systemctl reload-or-restart haproxy" <kube-apiservers.cfg
+'''
+
+[tasks.upgrade]
+description = "Upgrade Kubernetes on the control plane nodes to the version of the system extension"
+extends = "node"
+depends = ["sysext"]
+usage = 'arg "<node>" var=#true help="Control plane nodes in upgrade order. The first node runs kubeadm upgrade apply."'
+confirm = { message = "Upgrade Kubernetes on these nodes?", default = "no" }
+run = '''
+eval "nodes=(${usage_node})"
+for node in "${nodes[@]}"; do
+    mise run //metal/kubeadm:activate-sysext "$node"
+    version="$(ssh "core@${node}" kubeadm version -o short)"
+    action="node"
+    if [[ "$node" == "${nodes[0]}" ]]; then
+        action="apply --yes"
+    fi
+    minijinja-cli upgrade.yaml.j2 -D "kubernetes_version=${version}" |
+        ssh "core@${node}" sudo kubeadm upgrade ${action} --config /dev/stdin
+done
+# A kubelet must not be newer than any API server, so the kubelets restart after all control planes
+for node in "${nodes[@]}"; do
+    ssh "core@${node}" sudo systemctl restart kubelet
+done
+'''
+
+# The kubernetes.raw link selects the version, and earlier versions stay on the node for a rollback
+# The rename keeps a mounted image of the same name intact until the refresh
+[tasks.activate-sysext]
+hide = true
+usage = 'arg "<node>"'
+run = '''
+raw=(sysext/*.raw)
+name="$(basename "${raw[0]}")"
+ssh "core@${usage_node}" "sudo install -d /var/lib/extensions /var/lib/kubernetes/sysext && sudo tee /var/lib/kubernetes/sysext/.${name}.tmp >/dev/null && sudo mv /var/lib/kubernetes/sysext/.${name}.tmp /var/lib/kubernetes/sysext/${name}" <"${raw[0]}"
+ssh "core@${usage_node}" "sudo ln -sfn /var/lib/kubernetes/sysext/${name} /var/lib/extensions/kubernetes.raw && sudo systemd-sysext refresh && kubeadm version -o short"
+'''
+
+[tasks.init]
+description = "Create the cluster on the first control plane node"
+extends = "node"
+usage = 'arg "<node>" help="First control plane node"'
+confirm = { message = "Run kubeadm init on {{ usage.node }}?", default = "no" }
+run = '''
+version="$(ssh "core@${usage_node}" kubeadm version -o short)"
+node_ip="$(ssh "core@${usage_node}" "ip -4 -j route get 1.1.1.1 | jq -r '.[0].prefsrc'")"
+minijinja-cli init.yaml.j2 -D "kubernetes_version=${version}" -D "node_ip=${node_ip}" |
+    ssh "core@${usage_node}" sudo kubeadm init --config /dev/stdin
+'''
+
+[tasks.join]
+description = "Join a node to the cluster as a control plane node"
+extends = "node"
+usage = '''
+arg "<node>" help="Node to join"
+arg "[controller]" default="k8s-0" help="Control plane node that creates the join token"
+'''
+confirm = { message = "Join {{ usage.node }} to the cluster?", default = "no" }
+run = '''
+join="$(ssh "core@${usage_controller}" sudo kubeadm token create --ttl 15m --print-join-command)"
+token="$(awk '{ for (i = 1; i < NF; i++) if ($i == "--token") print $(i + 1) }' <<<"$join")"
+hash="$(awk '{ for (i = 1; i < NF; i++) if ($i == "--discovery-token-ca-cert-hash") print $(i + 1) }' <<<"$join")"
+node_ip="$(ssh "core@${usage_node}" "ip -4 -j route get 1.1.1.1 | jq -r '.[0].prefsrc'")"
+minijinja-cli join.yaml.j2 -D "token=${token}" -D "ca_cert_hash=${hash}" -D "node_ip=${node_ip}" |
+    ssh "core@${usage_node}" sudo kubeadm join --config /dev/stdin
+'''
+
+[tasks.kubeconfig]
+description = "Write the admin kubeconfig from a control plane node"
+usage = '''
+arg "[node]" default="k8s-0" help="Control plane node to read admin.conf from"
+flag "--direct" help="Point the kubeconfig at the node instead of k8s.internal"
+'''
+confirm = { message = "Replace the kubeconfig at {{ env.KUBECONFIG }}?", default = "no" }
+run = '''
+server="k8s.internal"
+if [[ "${usage_direct:-}" == "true" ]]; then
+    server="$usage_node"
+fi
+tmp="$(mktemp "${KUBECONFIG}.XXXXXX")"
+trap 'rm -f "$tmp"' EXIT
+ssh "core@${usage_node}" sudo cat /etc/kubernetes/admin.conf >"$tmp"
+mv "$tmp" "$KUBECONFIG"
+kubectl config rename-context kubernetes-admin@main main
+kubectl config set-cluster main --server "https://${server}:6443"
+'''

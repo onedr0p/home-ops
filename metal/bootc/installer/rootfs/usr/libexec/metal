@@ -1,0 +1,17 @@
+#!/usr/bin/bash
+set -euo pipefail
+
+model=MK000480GWCEV
+
+mapfile -t disks < <(lsblk --nodeps --noheadings --raw --output PATH,MODEL | awk -v model="${model}" '$2 == model { print $1 }')
+if (( ${#disks[@]} != 1 )); then
+    echo "Expected one disk with model ${model}, found ${#disks[@]}" >&2
+    exit 1
+fi
+
+podman run --rm --privileged --pid=host \
+    --security-opt label=type:unconfined_t \
+    --volume /dev:/dev \
+    --volume /var/lib/containers:/var/lib/containers \
+    localhost/home-ops-node \
+    bootc install to-disk --wipe --target-imgref ghcr.io/onedr0p/home-ops-node:latest "${disks[0]}"
