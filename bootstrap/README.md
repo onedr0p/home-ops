@@ -21,7 +21,7 @@ Before you run the command, do these steps:
 - To give the cluster new Talos secrets, run `mise run //bootstrap:gen-secrets`.
   Skip this step to keep the secrets that are in 1Password.
 - Put a valid `talosconfig` file at the root of the repository.
-  `mise run //talos:gen-talosconfig` writes one from the Talos secrets bundle.
+  `mise run //metal:gen-talosconfig` writes one from the Talos secrets bundle.
 - Apply the configuration in the next section to the UDM (the UniFi gateway).
 
 This repository holds no machine secrets. The Talos configuration reads the
@@ -238,7 +238,7 @@ graph LR
 ```
 
 1. The `nodes` stage renders the Talos configuration of each node from the
-   templates in [`talos/`](../talos/) and injects the 1Password secrets. It
+   templates in [`metal/`](../metal/) and injects the 1Password secrets. It
    applies the configuration with `talosctl apply-config --insecure`. The
    stage skips nodes that already have a configuration.
 
@@ -415,8 +415,8 @@ The nodes, `expanse` and the network gear use one APC Smart-UPS 1500. Its
 network card is at `192.168.1.80`. `expanse` runs the NUT (Network UPS Tools)
 server in the TrueNAS UPS service, and this repository does not manage that
 service. Each node runs the `siderolabs/nut-client` extension from
-[`talos/schematic.yaml.j2`](../talos/schematic.yaml.j2) as a NUT client. The
-`ExtensionServiceConfig` in [`talos/cluster.yaml.j2`](../talos/cluster.yaml.j2)
+[`metal/schematic.yaml.j2`](../metal/schematic.yaml.j2) as a NUT client. The
+`ExtensionServiceConfig` in [`metal/cluster.yaml.j2`](../metal/cluster.yaml.j2)
 holds its configuration.
 
 After the UPS runs on battery for 120 seconds, the nodes start to shut down.

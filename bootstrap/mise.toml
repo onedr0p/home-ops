@@ -24,7 +24,7 @@ run = '''
 mise run //:log info "Running stage..." stage "$MISE_TASK_NAME"
 nodes="$(talosctl config info -o yaml | yq -r -e '.nodes | join (" ")')"
 for n in $nodes; do
-    if ! op=$(mise --yes run //talos:apply-node "$n" --insecure 2>&1); then
+    if ! op=$(mise --yes run //metal:apply-node "$n" --insecure 2>&1); then
         if [[ "$op" == *"certificate required"* ]]; then
             mise run //:log info "Talos already configured, skipping apply of config" stage "$MISE_TASK_NAME" node "$n"
             continue

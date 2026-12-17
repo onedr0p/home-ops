@@ -8,7 +8,7 @@ arg "[args]" var=#true help="Extra arguments for talosctl apply-config"
 confirm = { message = "Apply Talos config to {{ usage.node }}?", default = "no" }
 run = '''
 eval "args=(${usage_args:-})"
-config="$(mise run //talos:render-config "$usage_node")"
+config="$(mise run //metal:render-config "$usage_node")"
 printf '%s\n' "$config" | talosctl -n "$usage_node" apply-config -f /dev/stdin "${args[@]}"
 '''
 
@@ -20,7 +20,7 @@ arg "<version>" help="Talos version"
 arg "[node]" help="Node whose schematic to use, instead of the shared schematic"
 '''
 run = '''
-schematic="$(mise run //talos:schematic-id "${usage_node:-}")"
+schematic="$(mise run //metal:schematic-id "${usage_node:-}")"
 curl -fL --remove-on-error --retry 5 --retry-delay 5 --retry-all-errors --progress-bar \
     -o "talos-${usage_version}-${schematic:0:8}.iso" \
     "https://factory.talos.dev/image/${schematic}/${usage_version}/metal-amd64.iso"
@@ -30,7 +30,7 @@ mise run //:log info "Downloaded Talos" version "$usage_version" schematic "$sch
 [tasks.gen-talosconfig]
 description = "Write a talosconfig from the Talos secrets bundle"
 run = '''
-secrets="$(mise run //talos:secrets)"
+secrets="$(mise run //metal:secrets)"
 talosctl gen config main https://k8s.internal:6443 --with-secrets /dev/stdin \
     --output-types talosconfig --output "$TALOSCONFIG" --force <<<"$secrets"
 basename -s .yaml.j2 nodes/controlplane/*.yaml.j2 | xargs talosctl config endpoint
@@ -49,8 +49,8 @@ description = "Render Talos config for a node"
 extends = "node"
 usage = 'arg "<node>" help="Node to render the config for"'
 run = '''
-schematic="$(mise run //talos:schematic-id "$usage_node")"
-secrets="$(mise run //talos:secrets)"
+schematic="$(mise run //metal:schematic-id "$usage_node")"
+secrets="$(mise run //metal:secrets)"
 role="controlplane"
 if [[ -f "nodes/workers/${usage_node}.yaml.j2" ]]; then
     role="workers"
@@ -108,7 +108,7 @@ arg "[args]" var=#true help="Extra arguments for talosctl upgrade"
 confirm = { message = "Upgrade node {{ usage.node }}?", default = "no" }
 run = '''
 eval "args=(${usage_args:-})"
-image="$(mise run //talos:render-config "$usage_node" | yq -r -e 'select(.kind == "UnattendedInstallConfig") | .installer.image')"
+image="$(mise run //metal:render-config "$usage_node" | yq -r -e 'select(.kind == "UnattendedInstallConfig") | .installer.image')"
 talosctl -n "$usage_node" upgrade -i "$image" -m powercycle --timeout=10m "${args[@]}"
 '''
 

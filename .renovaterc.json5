@@ -19,6 +19,15 @@
       ],
       datasourceTemplate: "docker",
     },
+    {
+      description: "Process the Talos Factory installer image, because the talosFactory preset only reads talos/",
+      customType: "regex",
+      managerFilePatterns: ["/^metal/.+\\.ya?ml(?:\\.j2)?$/"],
+      matchStrings: ["factory\\.talos\\.dev/[^/]+/[^:]+:(?<currentValue>v\\S+)"],
+      datasourceTemplate: "custom.talos-factory",
+      versioningTemplate: "semver",
+      depNameTemplate: "siderolabs/talos",
+    },
   ],
   packageRules: [
     // Auto-merge rules

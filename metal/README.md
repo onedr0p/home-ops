@@ -14,11 +14,11 @@ automatically. Tasks render the configuration on demand, and `talosctl` pushes i
 | `nodes/<role>/<node>.yaml.j2` | Per-node documents (zone)                                                 |
 | `schematic.yaml.j2`           | Shared [Image Factory](https://factory.talos.dev) schematic               |
 | `schematics/<node>.yaml.j2`   | Optional per-node schematic override                                      |
-| `mise.toml`                   | Tasks (`mise run //talos:...`)                                            |
+| `mise.toml`                   | Tasks (`mise run //metal:...`)                                            |
 
 ## Rendering
 
-`mise run //talos:render-config <node>` builds the final machine configuration in three layers:
+`mise run //metal:render-config <node>` builds the final machine configuration in three layers:
 
 ```
 talosctl machineconfig patch <(cluster.yaml.j2) \
@@ -43,7 +43,7 @@ example `{{ certs.os.crt }}`.
 ## Schematics
 
 The schematic defines the Image Factory build: the system extensions and the kernel arguments. The
-hidden `//talos:schematic-id` task sends the schematic to the factory with a POST request. The
+hidden `//metal:schematic-id` task sends the schematic to the factory with a POST request. The
 factory returns an ID that it derives from the content. The templates put this ID in the installer
 image of the `UnattendedInstallConfig` document. The `download-image` and `upgrade-node` tasks use
 the same ID.
@@ -70,13 +70,13 @@ overrides exist today.
 ## Common tasks
 
 ```sh
-mise run //talos:render-config <node>        # render a node's full machine config to stdout
-mise run //talos:apply-node <node>           # render and apply (talosctl apply-config)
-mise run //talos:upgrade-node <node>         # upgrade Talos using the node's schematic image
-mise run //talos:upgrade-k8s <version>       # upgrade Kubernetes across the cluster
-mise run //talos:validate                    # validate every node's config with a generated secrets bundle
-mise run //talos:download-image <version>    # fetch a metal ISO from the Image Factory
-mise run //talos:gen-talosconfig             # write a talosconfig from the secrets bundle
+mise run //metal:render-config <node>        # render a node's full machine config to stdout
+mise run //metal:apply-node <node>           # render and apply (talosctl apply-config)
+mise run //metal:upgrade-node <node>         # upgrade Talos using the node's schematic image
+mise run //metal:upgrade-k8s <version>       # upgrade Kubernetes across the cluster
+mise run //metal:validate                    # validate every node's config with a generated secrets bundle
+mise run //metal:download-image <version>    # fetch a metal ISO from the Image Factory
+mise run //metal:gen-talosconfig             # write a talosconfig from the secrets bundle
 ```
 
 A control plane node that still runs the old configuration can rebuild the bundle that
