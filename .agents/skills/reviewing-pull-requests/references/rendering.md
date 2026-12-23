@@ -24,8 +24,10 @@ flate build all -n <namespace> --path kubernetes/apps --no-progress
 
 Use `all`, because `hr` can miss a HelmRelease behind a generated artifact.
 A namespace that matches nothing prints nothing and exits 0. Before the
-build counts as a check, find an object that the target's chart renders in
-the output, not only its HelmRelease.
+build counts as a check, find an object whose
+`helm.toolkit.fluxcd.io/name` label names the target. For a chart that
+renders only CRDs, such as `prometheus-operator-crds`, add
+`--skip-kinds=Secret`, because flate leaves out CRDs by default.
 
 A namespace build renders every app in the namespace, and one failure sets
 the exit status: stderr names the HelmRelease that failed, and the others
