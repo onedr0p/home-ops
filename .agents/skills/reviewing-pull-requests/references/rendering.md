@@ -22,8 +22,10 @@ HelmRelease's namespace alone:
 flate build all -n <namespace> --path kubernetes/apps --no-progress
 ```
 
-Use `all`, not `hr`, which does not find a HelmRelease behind a generated
-artifact.
+Use `all`, because `hr` can miss a HelmRelease behind a generated artifact.
+A namespace that matches nothing prints nothing and exits 0. Before the
+build counts as a check, find an object that the target's chart renders in
+the output, not only its HelmRelease.
 
 A namespace build renders every app in the namespace, and one failure sets
 the exit status: stderr names the HelmRelease that failed, and the others
