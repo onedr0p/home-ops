@@ -1,6 +1,6 @@
 ---
 name: reviewing-pull-requests
-description: Use when reviewing a pull request or Renovate update in this Flux repository, or checking what a change under kubernetes/ affects. Covers finding a dependency's upstream, breaking changes, Renovate's rules here, searching what depends on a change, and what a check proves. references/registry.md reads images and OCI charts with crane; references/rendering.md renders and diffs HelmReleases with flate.
+description: Use when reviewing a pull request or Renovate update in this Flux repository, or checking what a change under kubernetes/ affects. Covers finding a dependency's upstream, breaking changes, Renovate's rules here, searching what depends on a change, and what a check proves. references/rendering.md renders and diffs HelmReleases with flate.
 ---
 
 # Reviewing pull requests in home-ops
@@ -20,8 +20,7 @@ Judge whether the update is safe to merge: what changed upstream between
 the old and new versions, and whether anything in this repository depends
 on it. GitHub is read with `gh`; a project's own changelog or
 documentation site with `curl`; an image or an OCI chart from its
-registry with `crane`, when it is available, as `references/registry.md`
-describes.
+registry.
 
 ### The update
 
@@ -40,19 +39,23 @@ read every intermediate release, breaking changes land in the middle.
 
 - An image at `<registry>/<owner>/<repo>` usually comes from `<owner>/<repo>`
   on GitHub; otherwise the body or the image's
-  `org.opencontainers.image.source` label names the source, read as
-  `references/registry.md` describes.
-- An image update is checked against the image itself: when `crane` is
-  available, read the pinned digest's config as `references/registry.md`
-  describes. Its version and revision labels show what it was built from, to
-  compare with the release reviewed here.
+  `org.opencontainers.image.source` label names the source.
+- An image update is checked against the image itself: read the pinned
+  digest's config from the registry. Its version and revision labels show
+  what it was built from, to compare with the release reviewed here. On
+  `ghcr.io/home-operations/*` images the revision is a
+  `home-operations/containers` commit, not the app's: its diff says why a
+  digest-only update was rebuilt.
+- When a new tag or digest drops a platform that the old one had, compare it
+  with the nodes' architecture, which the factory image URL in
+  `talos/mise.toml` names: an image without that platform is a finding.
 - A chart's source is the `OCIRepository` chart template in the app's
   `helmrelease.yaml` (`spec.chart.kind: OCIRepository`): its
   `spec.chart.spec.url` is the registry path and `spec.chart.spec.ref.tag`
   the version. A path under an
   owner (`oci://<registry>/<owner>/...`) is that owner's chart on GitHub,
-  where `Chart.yaml`'s `sources` or `home` confirms the repository;
-  `crane config` on the chart's tag prints them without a fetch. A path
+  where `Chart.yaml`'s `sources` or `home` confirms the repository; the
+  config of the chart's tag in the registry is its `Chart.yaml`. A path
   under `ghcr.io/home-operations/charts-mirror/<chart>` is a mirror of a
   chart whose project publishes none in OCI form:
   `apps/<chart>/metadata.yaml` in `home-operations/charts-mirror` names the
@@ -107,8 +110,8 @@ the take, with the search that came up empty, is enough.
 its `automerge` rules say whether the PR merges on its own, in which case
 the review is the last look before the merge; its `groupName` rules say
 which PRs move several packages at once, each of which the review
-covers; its labels and the shared preset's `!` on a major update should
-agree with the title, and drift between them is worth a note.
+covers. The shared preset puts `!` in the title of a major update and of a
+0.x minor update, so `!` beside a `type/minor` label is not a finding.
 
 ## A change under `kubernetes/`
 
@@ -147,6 +150,18 @@ wrong edit that gets applied is worse than none.
 A finding anchors to the changed line in the diff; name the dependent
 file and line in its explanation.
 
+### Accepted here
+
+These are decisions, not findings:
+
+- An app without a login of its own, when only the `envoy-internal` gateway
+  exposes its web port. A release that adds an endpoint or an admin action
+  behind that port does not change that. A route on `envoy-external`, a
+  LoadBalancer Service for that port, or a new port is judged as usual.
+- The queries, labels and layout of a Grafana dashboard that upstream
+  publishes. A dashboard update is a finding only when it breaks here, such
+  as a panel that needs a datasource or a metric this cluster does not have.
+
 ## What a check proves
 
 - Write an inference out, and only one the evidence carries. A render of
@@ -166,9 +181,10 @@ file and line in its explanation.
 ## In kritika
 
 kritika's confidence scorer judges the review by its checked lines and the
-sources it lists. It has the description and the diff but no tools: it
-never sees the commands the review ran or what they printed, and a
-release-note entry that no checked line covers lowers its score.
+sources it lists. It has the description, the diff and the names of the
+commands the review ran, but no tools: it never sees what a command
+printed, and a release-note entry that no checked line covers lowers its
+score.
 
 - For an update, give every entry under the release notes' breaking
   changes and upgrade notes, and every step the upgrade guide names, a
