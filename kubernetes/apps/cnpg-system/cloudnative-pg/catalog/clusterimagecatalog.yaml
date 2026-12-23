@@ -3,6 +3,26 @@
 apiVersion: postgresql.cnpg.io/v1
 kind: ClusterImageCatalog
 metadata:
+  name: postgresql-minimal
+spec:
+  images:
+    - major: 18
+      image: ghcr.io/cloudnative-pg/postgresql:18.7-minimal-trixie
+    - major: 19
+      image: ghcr.io/cloudnative-pg/postgresql:19.0-minimal-trixie
+      extensions:
+        - name: pgvector
+          image:
+            reference: ghcr.io/cloudnative-pg/pgvector:1.0.0-19-trixie
+        - name: vchord
+          image:
+            reference: ghcr.io/pgsty/cnpg/vchord:1.5.0-19
+---
+# yaml-language-server: $schema=https://k8s-schemas.home-operations.com/postgresql.cnpg.io/clusterimagecatalog_v1.json
+# CNPG does not fail over a Cluster while its catalog is missing: keep this until every Cluster uses postgresql-minimal
+apiVersion: postgresql.cnpg.io/v1
+kind: ClusterImageCatalog
+metadata:
   name: postgresql
 spec:
   images:
