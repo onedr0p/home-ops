@@ -9,9 +9,10 @@ With git history, diff the whole tree against the base, which flate renders
 from that revision's Git objects:
 
 ```
-flate diff all --base origin/main --path kubernetes/apps --no-progress -o diff
+flate diff all --base origin/main --path kubernetes/apps --skip-kinds=Secret --no-progress -o diff
 ```
 
+`--skip-kinds=Secret` includes the CRDs, which flate leaves out by default.
 Do not narrow the diff with `-n`: it can print nothing and exit 0 for a
 real change.
 
@@ -27,7 +28,8 @@ A namespace that matches nothing prints nothing and exits 0. Before the
 build counts as a check, find an object whose
 `helm.toolkit.fluxcd.io/name` label names the target. For a chart that
 renders only CRDs, such as `prometheus-operator-crds`, add
-`--skip-kinds=Secret`, because flate leaves out CRDs by default.
+`--skip-kinds=Secret` to the build. Leave it out otherwise: the CRD schemas
+make the output many times larger.
 
 A namespace build renders every app in the namespace, and one failure sets
 the exit status: stderr names the HelmRelease that failed, and the others
@@ -37,9 +39,10 @@ repository's values. A failed input the change does not touch, or a source
 flate failed to fetch, says nothing about the change.
 
 A render that succeeds is an offline approximation of what the cluster
-applies: CRDs and Secrets are left out, patches Flux applies from a parent
-Kustomization are not, and templates that branch on Kubernetes
-capabilities see flate's bundled version, not the cluster's. Within that,
+applies: Secrets are left out, CRDs are too without `--skip-kinds=Secret`,
+patches Flux applies from a parent Kustomization are missing, and templates
+that branch on Kubernetes capabilities see flate's bundled version, not the
+cluster's. Within that,
 take the label values, resource names and ports the search for
 dependents needs from the render rather than from a reading of the template.
 When the whole output is too long, narrow a build with `--only-kinds <kind>`
