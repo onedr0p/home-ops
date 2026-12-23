@@ -382,7 +382,7 @@ safe, and the `PostgresWALArchivingFailing` alert fires.
 
 For a Postgres major upgrade:
 
-1. Add the new major to the `postgresql` `ClusterImageCatalog` in
+1. Add the new major to the `postgresql-minimal` `ClusterImageCatalog` in
    [`kubernetes/apps/cnpg-system/cloudnative-pg/catalog/`](../kubernetes/apps/cnpg-system/cloudnative-pg/catalog/),
    with the extensions that the database uses.
 2. Take a base backup of the database:
