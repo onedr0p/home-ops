@@ -31,7 +31,7 @@ spec:
 
         - alert: HelmReleaseReconciliationFailure
           expr: |-
-            gotk_resource_info{customresource_kind="HelmRelease", ready!="True"} == 1
+            max by (exported_namespace, name) (gotk_resource_info{customresource_kind="HelmRelease", ready!="True"}) == 1
           for: 5m
           annotations:
             summary: >-
