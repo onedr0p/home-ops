@@ -110,8 +110,8 @@ the take, with the search that came up empty, is enough.
 its `automerge` rules say whether the PR merges on its own, in which case
 the review is the last look before the merge; its `groupName` rules say
 which PRs move several packages at once, each of which the review
-covers. The shared preset puts `!` in the title of a major update and of a
-0.x minor update, so `!` beside a `type/minor` label is not a finding.
+covers. The shared preset puts `!` only in the title of a major update and
+of a minor update from 0.x.
 
 ## A change under `kubernetes/`
 
