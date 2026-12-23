@@ -91,18 +91,10 @@ spec:
               matchers: ['severity = "critical"']
         inhibit_rules:
           - equal: ["alertname", "namespace"]
-            source_matchers:
-              [
-                'severity = "critical"',
-                'alertname !~ "NetworkReceiveErrors|SwitchPortReceiveErrors"',
-              ]
+            source_matchers: ['severity = "critical"', 'alertname != "NetworkReceiveErrors"']
             target_matchers: ['severity = "warning"']
           - equal: ["alertname", "namespace", "instance", "device", "ifName"]
-            source_matchers:
-              [
-                'severity = "critical"',
-                'alertname =~ "NetworkReceiveErrors|SwitchPortReceiveErrors"',
-              ]
+            source_matchers: ['severity = "critical"', 'alertname = "NetworkReceiveErrors"']
             target_matchers: ['severity = "warning"']
         receivers:
           - name: blackhole
