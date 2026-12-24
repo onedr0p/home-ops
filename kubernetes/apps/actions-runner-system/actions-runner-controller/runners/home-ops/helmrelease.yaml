@@ -49,7 +49,19 @@ spec:
             env:
               - name: ACTIONS_RUNNER_REQUIRE_JOB_CONTAINER
                 value: "false"
+              - name: IMAGE_SERVICE_ENDPOINT
+                value: unix:///run/containerd/containerd.sock
+            volumeMounts:
+              - mountPath: /run/containerd/containerd.sock
+                name: containerd
         securityContext:
           fsGroup: 1001
           fsGroupChangePolicy: OnRootMismatch
+          supplementalGroups:
+            - 0
         serviceAccountName: *name
+        volumes:
+          - name: containerd
+            hostPath:
+              path: /run/containerd/containerd.sock
+              type: Socket
