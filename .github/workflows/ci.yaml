@@ -19,6 +19,8 @@ permissions:
 env:
   # renovate: datasource=github-releases depName=home-operations/flate
   FLATE_VERSION: "0.8.3"
+  # renovate: datasource=github-releases depName=kubernetes/kubernetes
+  KUBECTL_VERSION: "1.38.0"
   # renovate: datasource=github-releases depName=mitsuhiko/minijinja
   MINIJINJA_VERSION: "3.1.0"
   # renovate: datasource=custom.talos-factory depName=siderolabs/talos
@@ -82,7 +84,37 @@ jobs:
         env:
           IMAGE: ${{ matrix.image }}
           MISE_GITHUB_TOKEN: ${{ github.token }}
-        run: mise exec "talosctl@${TALOS_VERSION}" -- talosctl --nodes "$NODE" image pull "$IMAGE"
+        run: |
+          eval "$(mise env --shell bash "kubectl@${KUBECTL_VERSION}")"
+          job=$(kubectl create --output name --filename - <<EOF
+          apiVersion: batch/v1
+          kind: Job
+          metadata:
+            generateName: pull-image-
+          spec:
+            activeDeadlineSeconds: 900
+            ttlSecondsAfterFinished: 300
+            template:
+              spec:
+                automountServiceAccountToken: false
+                restartPolicy: Never
+                containers:
+                  - name: pause
+                    image: registry.k8s.io/pause:3.10.2
+                    args: ["-v"]
+                    volumeMounts:
+                      - name: image
+                        mountPath: /image
+                volumes:
+                  - name: image
+                    image:
+                      reference: ${IMAGE}
+          EOF
+          )
+          if ! kubectl wait --for condition=Complete --timeout 10m "$job"; then
+            kubectl describe pods --selector "batch.kubernetes.io/job-name=${job#*/}"
+            exit 1
+          fi
 
   flate:
     name: Flate
