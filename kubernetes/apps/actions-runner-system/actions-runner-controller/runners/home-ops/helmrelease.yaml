@@ -49,19 +49,19 @@ spec:
             env:
               - name: ACTIONS_RUNNER_REQUIRE_JOB_CONTAINER
                 value: "false"
-              - name: NODE
-                valueFrom:
-                  fieldRef:
-                    fieldPath: status.hostIP
+              - name: IMAGE_SERVICE_ENDPOINT
+                value: unix:///run/containerd/containerd.sock
             volumeMounts:
-              - mountPath: /var/run/secrets/talos.dev
-                name: talos
-                readOnly: true
+              - mountPath: /run/containerd/containerd.sock
+                name: containerd
         securityContext:
           fsGroup: 1001
           fsGroupChangePolicy: OnRootMismatch
+          supplementalGroups:
+            - 0
         serviceAccountName: *name
         volumes:
-          - name: talos
-            secret:
-              secretName: *name
+          - name: containerd
+            hostPath:
+              path: /run/containerd/containerd.sock
+              type: Socket

@@ -62,6 +62,9 @@ overrides exist today.
   decodes the base64.
 - If a template names a bundle key that does not exist, the `minijinja-cli` error prints the first
   100 characters of the secret values near that line.
+- Talos deletes every directory in `/etc/cri/conf.d/hosts` that it did not create. For this reason, the
+  registry mirrors for spegel are `RegistryMirrorConfig` documents in `cluster.yaml.j2`, and spegel
+  does not write its own mirror configuration.
 - The render of a worker fails until `workers.yaml.j2` and `nodes/workers/` exist. For the first
   worker, create `nodes/workers/<node>.yaml.j2` and `workers.yaml.j2`. `workers.yaml.j2` needs
   `machine: { type: worker }` and a `KubeAPIServerCAConfig` that lists the cluster CA certificate
