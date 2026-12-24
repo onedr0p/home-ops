@@ -85,7 +85,8 @@ jobs:
           IMAGE: ${{ matrix.image }}
           MISE_GITHUB_TOKEN: ${{ github.token }}
         run: |
-          eval "$(mise env --shell bash "kubectl@${KUBECTL_VERSION}")"
+          kubectl_env=$(mise env --shell bash "kubectl@${KUBECTL_VERSION}")
+          eval "$kubectl_env"
           job=$(kubectl create --output name --filename - <<EOF
           apiVersion: batch/v1
           kind: Job
@@ -108,7 +109,7 @@ jobs:
                 volumes:
                   - name: image
                     image:
-                      reference: ${IMAGE}
+                      reference: "${IMAGE}"
           EOF
           )
           if ! kubectl wait --for condition=Complete --timeout 10m "$job"; then
