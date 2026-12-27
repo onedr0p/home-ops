@@ -10,12 +10,13 @@ spec:
     spec:
       url: oci://ghcr.io/bjw-s-labs/helm/app-template
       ref:
-        tag: 5.4.0
+        tag: 5.5.1
   interval: 1h
   values:
     controllers:
       thelounge:
         type: statefulset
+        strategy: Recreate
         annotations:
           reloader.stakater.com/auto: "true"
         containers:
@@ -51,7 +52,6 @@ spec:
               limits:
                 memory: 512Mi
         statefulset:
-          podManagementPolicy: Parallel
           volumeClaimTemplates:
             - name: config
               accessMode: ReadWriteOnce
