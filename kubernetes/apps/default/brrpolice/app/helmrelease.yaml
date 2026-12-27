@@ -15,9 +15,11 @@ spec:
   values:
     controller:
       type: statefulset
+      updateStrategy: Recreate
     config:
       qbittorrent:
         base_url: http://qbittorrent.default.svc.cluster.local
+        ban_list_mode: exclusive
     extraEnv:
       - name: TZ
         value: America/New_York
@@ -29,10 +31,6 @@ spec:
       fsGroupChangePolicy: OnRootMismatch
     persistence:
       storageClass: ceph-block
-      dataSourceRef:
-        apiGroup: kopiur.home-operations.com
-        kind: Restore
-        name: brrpolice
     monitoring:
       serviceMonitor:
         enabled: true
