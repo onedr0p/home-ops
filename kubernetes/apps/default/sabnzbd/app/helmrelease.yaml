@@ -10,12 +10,13 @@ spec:
     spec:
       url: oci://ghcr.io/bjw-s-labs/helm/app-template
       ref:
-        tag: 5.4.0
+        tag: 5.5.1
   interval: 1h
   values:
     controllers:
       sabnzbd:
         type: statefulset
+        strategy: Recreate
         containers:
           app:
             image:
@@ -59,7 +60,6 @@ spec:
               limits:
                 memory: 12Gi
         statefulset:
-          podManagementPolicy: Parallel
           volumeClaimTemplates:
             - name: config
               accessMode: ReadWriteOnce
