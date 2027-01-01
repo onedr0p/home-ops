@@ -15,8 +15,12 @@ spec:
   values:
     controllers:
       pocket-id:
+        replicas: 2
+        strategy: RollingUpdate
         annotations:
           reloader.stakater.com/auto: "true"
+        podDisruptionBudget:
+          minAvailable: 1
         containers:
           app:
             image:
@@ -33,6 +37,7 @@ spec:
                     key: uri
               EMAIL_VERIFICATION: required
               FILE_BACKEND: database
+              HA_ENABLED: true
               OTEL_EXPORTER_PROMETHEUS_HOST: 0.0.0.0
               OTEL_EXPORTER_PROMETHEUS_PORT: &metricsPort 8080
               OTEL_METRICS_EXPORTER: prometheus
