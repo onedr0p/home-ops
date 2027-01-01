@@ -14,6 +14,12 @@ spec:
   interval: 1h
   values:
     server:
+      replicas: 2
+      strategy:
+        type: RollingUpdate
+        rollingUpdate:
+          maxSurge: 1
+          maxUnavailable: 0
       annotations:
         reloader.stakater.com/auto: "true"
       env:
@@ -33,6 +39,14 @@ spec:
           cpu: 100m
         limits:
           memory: 2Gi
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/instance: immich
+              app.kubernetes.io/component: server
     microservices:
       enabled: true
       annotations:
