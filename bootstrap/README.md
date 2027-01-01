@@ -386,12 +386,14 @@ the Immich database starts empty, do these steps in the
 
 1. Change the route from `envoy-external` to `envoy-internal`. Wait until Flux
    applies the change.
-2. Remove `IMMICH_ALLOW_SETUP`. While it is `false`, nobody can create the
+2. Open `https://immich.turbo.ac` from outside the home network, for example on
+   a phone without Wi-Fi. Continue only if Immich does not open.
+3. Remove `IMMICH_ALLOW_SETUP`. While it is `false`, nobody can create the
    administrator account.
-3. Open `https://immich.turbo.ac` from the home network and create the
+4. Open `https://immich.turbo.ac` from the home network and create the
    administrator account.
-4. Add `IMMICH_ALLOW_SETUP: "false"` again and wait until the server restarts.
-5. Change the route back to `envoy-external`.
+5. Add `IMMICH_ALLOW_SETUP: "false"` again and wait until the server restarts.
+6. Change the route back to `envoy-external`.
 
 For a Postgres major upgrade:
 
