@@ -1,0 +1,157 @@
+---
+# yaml-language-server: $schema=https://raw.githubusercontent.com/bjw-s-labs/helm-charts/main/charts/other/app-template/schemas/helmrelease-helm-v2.schema.json
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: silo
+spec:
+  chart:
+    kind: OCIRepository
+    spec:
+      url: oci://ghcr.io/bjw-s-labs/helm/app-template
+      ref:
+        tag: 5.5.2
+  interval: 1h
+  # An upgrade can run two database steps of up to 20m each before the API listens
+  timeout: 50m
+  values:
+    controllers:
+      silo:
+        type: statefulset
+        strategy: Recreate
+        annotations:
+          reloader.stakater.com/auto: "true"
+        pod:
+          # Silo needs SILO_SHUTDOWN_DELAY (5s) plus 125s to stop
+          terminationGracePeriodSeconds: 130
+        containers:
+          app:
+            image:
+              repository: ghcr.io/home-operations/silo-server
+              tag: 0.24.3@sha256:bb0d8a19247d6c862dd99ada9d40b14eb6430396d9fab599e3dfc060592cc364
+            env:
+              DATABASE_URL:
+                valueFrom:
+                  secretKeyRef:
+                    name: silo-postgres-app
+                    key: uri
+              DRAGONFLY_PASSWORD:
+                valueFrom:
+                  secretKeyRef:
+                    name: silo-dragonfly
+                    key: password
+              PORT: &port 80
+              REDIS_URL: redis://:$(DRAGONFLY_PASSWORD)@silo-dragonfly.silo-system.svc.cluster.local:6379
+              # Silo cannot start an upgrade when its bundled pg_dump is older than the database
+              SILO_BACKUP_ENABLED: false
+              SILO_METRICS_LISTEN: 0.0.0.0:8080
+              SILO_PUBLIC_URL: https://silo.turbo.ac
+              SILO_TRANSCODE_NODES_FILE: /etc/silo/transcode-nodes.yaml
+              TZ: America/New_York
+            envFrom:
+              - secretRef:
+                  name: "{{ .Release.Name }}-secret"
+            probes:
+              liveness:
+                enabled: true
+                spec:
+                  periodSeconds: 30
+                  timeoutSeconds: 5
+                  failureThreshold: 5
+              readiness:
+                enabled: true
+                custom: true
+                spec:
+                  httpGet:
+                    path: /api/v1/ready
+                    port: *port
+                  timeoutSeconds: 5
+                  failureThreshold: 5
+              startup:
+                enabled: true
+                spec:
+                  failureThreshold: 270
+            securityContext:
+              allowPrivilegeEscalation: false
+              readOnlyRootFilesystem: true
+              capabilities: { drop: ["ALL"] }
+            resources:
+              claims:
+                - name: gpu
+              requests:
+                cpu: 100m
+              limits:
+                memory: 8Gi
+        statefulset:
+          volumeClaimTemplates:
+            - name: config
+              accessMode: ReadWriteOnce
+              size: 50Gi
+              storageClass: ceph-block
+              dataSourceRef:
+                apiGroup: kopiur.home-operations.com
+                kind: Restore
+                name: "{{ .Release.Name }}"
+    defaultPodOptions:
+      resourceClaims:
+        - name: gpu
+          resourceClaimTemplateName: silo-gpu
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
+    service:
+      app:
+        ports:
+          http:
+            port: *port
+          metrics:
+            port: 8080
+    serviceMonitor:
+      app:
+        endpoints:
+          - port: metrics
+    route:
+      app:
+        hostnames:
+          - "{{ .Release.Name }}.turbo.ac"
+        parentRefs:
+          - name: envoy-internal
+            namespace: network
+    configMaps:
+      config:
+        data:
+          transcode-nodes.yaml: |-
+            apiVersion: 1
+            nodes:
+              silo-transcode-0:
+                url: http://silo-transcode-0.silo-transcode.silo-system.svc.cluster.local
+                key: { fromFile: /keys/silo-transcode-0 }
+              silo-transcode-1:
+                url: http://silo-transcode-1.silo-transcode.silo-system.svc.cluster.local
+                key: { fromFile: /keys/silo-transcode-1 }
+              silo-transcode-2:
+                url: http://silo-transcode-2.silo-transcode.silo-system.svc.cluster.local
+                key: { fromFile: /keys/silo-transcode-2 }
+    persistence:
+      config-file:
+        type: configMap
+        identifier: config
+        globalMounts:
+          - path: /etc/silo/transcode-nodes.yaml
+            subPath: transcode-nodes.yaml
+      keys:
+        type: secret
+        name: silo-transcode
+        globalMounts:
+          - readOnly: true
+      media:
+        type: nfs
+        server: expanse.internal
+        path: /mnt/eros/Media
+        globalMounts:
+          - readOnly: true
+      tmp:
+        type: emptyDir

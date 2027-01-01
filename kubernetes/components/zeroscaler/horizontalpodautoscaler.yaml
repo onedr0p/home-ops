@@ -5,7 +5,7 @@ metadata:
   name: ${APP}
 spec:
   minReplicas: 0
-  maxReplicas: 1
+  maxReplicas: ${ZEROSCALER_REPLICAS:=1}
   scaleTargetRef:
     apiVersion: apps/v1
     kind: ${CONTROLLER:=StatefulSet}
@@ -19,8 +19,9 @@ spec:
             matchLabels:
               job: ${ZEROSCALER_JOB_NAME:=nfs_probe}
         target:
-          type: Value
-          value: "1"
+          # Replicas are the metric divided by this, so set it to 1 / ZEROSCALER_REPLICAS
+          type: AverageValue
+          averageValue: "${ZEROSCALER_TARGET:=1}"
   behavior:
     scaleDown:
       policies:
