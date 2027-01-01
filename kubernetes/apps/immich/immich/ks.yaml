@@ -1,0 +1,68 @@
+---
+# yaml-language-server: $schema=https://k8s-schemas.home-operations.com/kustomize.toolkit.fluxcd.io/kustomization_v1.json
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: immich-database
+spec:
+  components:
+    - ../../../../components/cnpg
+    - ../../../../components/cnpg/initdb
+    - ../../../../components/cnpg/vchord
+  dependsOn:
+    - name: cloudnative-pg-catalog
+      namespace: cnpg-system
+    - name: cloudnative-pg-plugin
+      namespace: cnpg-system
+  healthChecks:
+    - apiVersion: postgresql.cnpg.io/v1
+      kind: Cluster
+      name: immich-postgres
+      namespace: immich
+    - apiVersion: postgresql.cnpg.io/v1
+      kind: Database
+      name: immich
+      namespace: immich
+  healthCheckExprs:
+    - apiVersion: postgresql.cnpg.io/v1
+      kind: Cluster
+      current: status.conditions.exists(e, e.type == 'Ready' && e.status == 'True')
+    - apiVersion: postgresql.cnpg.io/v1
+      kind: Database
+      current: has(status.applied) && status.applied
+  interval: 1h
+  path: ./kubernetes/apps/immich/immich/database
+  postBuild:
+    substitute:
+      APP: immich
+      CNPG_CAPACITY: 10Gi
+      CNPG_MAJOR: "19"
+  prune: true
+  sourceRef:
+    kind: ExternalArtifact
+    name: immich
+  targetNamespace: immich
+---
+# yaml-language-server: $schema=https://k8s-schemas.home-operations.com/kustomize.toolkit.fluxcd.io/kustomization_v1.json
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: immich
+spec:
+  components:
+    - ../../../../components/dragonfly
+    - ../../../../components/gpu
+  dependsOn:
+    - name: dragonfly-operator
+      namespace: dragonfly-system
+    - name: immich-database
+  interval: 1h
+  path: ./kubernetes/apps/immich/immich/app
+  postBuild:
+    substitute:
+      APP: immich
+  prune: true
+  sourceRef:
+    kind: ExternalArtifact
+    name: immich
+  targetNamespace: immich

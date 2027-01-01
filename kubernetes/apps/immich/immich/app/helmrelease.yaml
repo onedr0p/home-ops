@@ -1,0 +1,87 @@
+---
+# yaml-language-server: $schema=https://k8s-schemas.home-operations.com/helm.toolkit.fluxcd.io/helmrelease_v2.json
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: immich
+spec:
+  chart:
+    kind: OCIRepository
+    spec:
+      url: oci://ghcr.io/onedr0p/charts/immich
+      ref:
+        tag: 4.0.1-2
+  interval: 1h
+  values:
+    server:
+      annotations:
+        reloader.stakater.com/auto: "true"
+      env:
+        TZ: America/New_York
+      envFrom:
+        - secretRef:
+            name: immich-secret
+      persistence:
+        data:
+          volume:
+            nfs:
+              server: expanse.internal
+              path: /mnt/eros/Photos
+      resourceClaims:
+        - name: gpu
+          resourceClaimTemplateName: immich-gpu
+      resources:
+        claims:
+          - name: gpu
+        requests:
+          cpu: 100m
+        limits:
+          memory: 8Gi
+    machineLearning:
+      image:
+        variant: openvino
+      resourceClaims:
+        - name: gpu
+          resourceClaimTemplateName: immich-gpu
+      resources:
+        claims:
+          - name: gpu
+        requests:
+          cpu: 100m
+        limits:
+          memory: 8Gi
+    config:
+      backup:
+        database:
+          enabled: false
+      ffmpeg:
+        accel: qsv
+      oauth:
+        buttonText: Sign in with Pocket ID
+        enabled: true
+        issuerUrl: https://id.turbo.ac
+    database:
+      existingSecret: immich-postgres-app
+    redis:
+      host: immich-dragonfly
+      existingSecret: immich-dragonfly
+    httpRoute:
+      enabled: true
+      hostnames:
+        - immich.turbo.ac
+      parentRefs:
+        - name: envoy-internal
+          namespace: network
+    monitoring:
+      metrics:
+        enabled: true
+      serviceMonitor:
+        enabled: true
+      prometheusRule:
+        enabled: true
+      dashboards:
+        enabled: true
+        grafanaOperator:
+          enabled: true
+          matchLabels:
+            dashboards: grafana
