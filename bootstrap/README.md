@@ -380,19 +380,6 @@ still set, the rebuilt `Cluster` starts with an empty database. Barman refuses
 to archive into a folder that already has backups, so the old backups stay
 safe, and the `PostgresWALArchivingFailing` alert fires.
 
-Immich is public and gives the administrator account to the first visitor. If
-the Immich database starts empty, do these steps in the
-[HelmRelease](../kubernetes/apps/immich/immich/app/helmrelease.yaml):
-
-1. Change the route from `envoy-external` to `envoy-internal`. Wait until Flux
-   applies the change.
-2. Remove `IMMICH_ALLOW_SETUP`. While it is `false`, nobody can create the
-   administrator account.
-3. Open `https://immich.turbo.ac` from the home network and create the
-   administrator account.
-4. Add `IMMICH_ALLOW_SETUP: "false"` again and wait until the server restarts.
-5. Change the route back to `envoy-external`.
-
 For a Postgres major upgrade:
 
 1. Add the new major to the `postgresql-minimal` `ClusterImageCatalog` in
