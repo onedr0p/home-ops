@@ -21,6 +21,14 @@ spec:
       auth:
         admin:
           password: { env: KRITIKA_AUTH_ADMIN_PASSWORD }
+        oidc:
+          name: Pocket ID
+          issuer: https://id.turbo.ac
+          clientId: { env: KRITIKA_OIDC_CLIENT_ID }
+          clientSecret: { env: KRITIKA_OIDC_CLIENT_SECRET }
+          scopes: [openid, email, profile, groups]
+          rolesClaim: groups
+          roleMappingExpr: '"kritika" in roles ? "admin" : ""'
       review:
         model: chatgpt/~sol-latest
         fallback: openrouter/~openai/gpt-sol-latest
@@ -115,6 +123,16 @@ spec:
                   rook_object_store: ceph-objectstore
           ports:
             - port: 8080
+        # Pocket ID's hostname resolves to this gateway, and its Service sends port 443 to 10443 on its pods
+        - to:
+            - namespaceSelector:
+                matchLabels:
+                  kubernetes.io/metadata.name: network
+              podSelector:
+                matchLabels:
+                  gateway.envoyproxy.io/owning-gateway-name: envoy-external
+          ports:
+            - port: 10443
       postgres:
         podSelector:
           cnpg.io/cluster: kritika-postgres
