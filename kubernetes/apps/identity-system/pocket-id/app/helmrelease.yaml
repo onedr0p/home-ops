@@ -99,10 +99,14 @@ spec:
           - port: metrics
     route:
       app:
+        annotations:
+          gatus.home-operations.com/endpoint: |-
+            conditions: ["[STATUS] == 200"]
+            path: /.well-known/openid-configuration
         hostnames:
           - id.turbo.ac
         parentRefs:
-          - name: envoy-internal
+          - name: envoy-external
             namespace: network
     persistence:
       tmp:
