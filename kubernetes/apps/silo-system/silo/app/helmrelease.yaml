@@ -51,11 +51,17 @@ spec:
                   secretKeyRef:
                     name: silo-dragonfly
                     key: password
+              POD_IP:
+                valueFrom:
+                  fieldRef:
+                    fieldPath: status.podIP
               PORT: &port 80
               REDIS_URL: redis://:$(DRAGONFLY_PASSWORD)@silo-dragonfly.silo-system.svc.cluster.local:6379
               # Silo cannot start an upgrade when its bundled pg_dump is older than the database
               SILO_BACKUP_ENABLED: false
               SILO_METRICS_LISTEN: 0.0.0.0:8080
+              # Live TV runs on one server, and the other one forwards to it
+              SILO_PEER_URL: http://$(POD_IP)
               SILO_PUBLIC_URL: https://silo.turbo.ac
               SILO_TRANSCODE_NODES_FILE: /etc/silo/transcode-nodes.yaml
               TZ: America/New_York
@@ -140,6 +146,7 @@ spec:
     persistence:
       config:
         type: persistentVolumeClaim
+        retain: true
         accessMode: ReadWriteMany
         size: 50Gi
         storageClass: ceph-filesystem
