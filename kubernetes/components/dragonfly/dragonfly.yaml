@@ -1,0 +1,40 @@
+---
+# yaml-language-server: $schema=https://k8s-schemas.home-operations.com/dragonflydb.io/dragonfly_v1alpha1.json
+apiVersion: dragonflydb.io/v1alpha1
+kind: Dragonfly
+metadata:
+  name: ${APP}-dragonfly
+spec:
+  image: ghcr.io/dragonflydb/dragonfly:v2.2.3@sha256:1f5c74618ca66f2ea4fe132ea3e4921ca704ac21b85f917cb5488924b948bafc
+  replicas: 2
+  args:
+    # Dragonfly needs 256MiB of memory per thread and starts one thread per CPU core by default
+    - --proactor_threads=1
+    - --default_lua_flags=allow-undeclared-keys
+    - --dbfilename=
+  authentication:
+    passwordFromSecret:
+      name: ${APP}-dragonfly
+      key: password
+  pdb:
+    maxUnavailable: 1
+  topologySpreadConstraints:
+    - maxSkew: 1
+      topologyKey: kubernetes.io/hostname
+      whenUnsatisfiable: DoNotSchedule
+      labelSelector:
+        matchLabels:
+          app: ${APP}-dragonfly
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 1000
+    runAsGroup: 1000
+  containerSecurityContext:
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities: { drop: ["ALL"] }
+  resources:
+    requests:
+      cpu: 10m
+    limits:
+      memory: 512Mi

@@ -1,0 +1,31 @@
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: ${APP}-dragonfly
+spec:
+  podSelector:
+    matchLabels:
+      app: ${APP}-dragonfly
+  ingress:
+    - ports:
+        - port: 6379
+    # The operator runs Dragonfly with an admin port that needs no password
+    - from:
+        - podSelector:
+            matchLabels:
+              app: ${APP}-dragonfly
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: dragonfly-system
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: dragonfly-operator
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: o11y
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: vmagent
+      ports:
+        - port: 9999

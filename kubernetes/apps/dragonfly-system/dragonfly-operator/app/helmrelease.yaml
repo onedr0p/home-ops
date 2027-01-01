@@ -1,0 +1,30 @@
+---
+# yaml-language-server: $schema=https://k8s-schemas.home-operations.com/helm.toolkit.fluxcd.io/helmrelease_v2.json
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: dragonfly-operator
+spec:
+  chart:
+    kind: OCIRepository
+    spec:
+      url: oci://ghcr.io/dragonflydb/dragonfly-operator/helm/dragonfly-operator
+      ref:
+        tag: v1.9.0
+  interval: 1h
+  values:
+    manager:
+      image:
+        repository: ghcr.io/dragonflydb/operator
+      resources:
+        requests:
+          cpu: 10m
+        limits:
+          memory: 256Mi
+    grafanaDashboard:
+      enabled: true
+      folder: Dragonfly
+      grafanaOperator:
+        enabled: true
+        matchLabels:
+          dashboards: grafana
