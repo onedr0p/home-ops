@@ -12,16 +12,27 @@ spec:
       ref:
         tag: 5.5.2
   interval: 1h
-  # An upgrade can run two database steps of up to 20m each before the API listens
-  timeout: 50m
+  timeout: 20m
   values:
     controllers:
       silo:
-        type: statefulset
-        strategy: Recreate
+        # The zeroscaler component sets the count, and the chart writes 1 without this line
+        replicas: null
+        strategy: RollingUpdate
         annotations:
           reloader.stakater.com/auto: "true"
+        podDisruptionBudget:
+          minAvailable: 1
         pod:
+          topologySpreadConstraints:
+            - maxSkew: 1
+              topologyKey: kubernetes.io/hostname
+              whenUnsatisfiable: ScheduleAnyway
+              labelSelector:
+                matchLabels:
+                  app.kubernetes.io/name: "{{ .Release.Name }}"
+              matchLabelKeys:
+                - pod-template-hash
           # Silo needs SILO_SHUTDOWN_DELAY (5s) plus 125s to stop
           terminationGracePeriodSeconds: 130
         containers:
@@ -70,6 +81,7 @@ spec:
               startup:
                 enabled: true
                 spec:
+                  # An upgrade can run two database steps of up to 20m each before the API listens
                   failureThreshold: 270
             securityContext:
               allowPrivilegeEscalation: false
@@ -82,16 +94,6 @@ spec:
                 cpu: 100m
               limits:
                 memory: 8Gi
-        statefulset:
-          volumeClaimTemplates:
-            - name: config
-              accessMode: ReadWriteOnce
-              size: 50Gi
-              storageClass: ceph-block
-              dataSourceRef:
-                apiGroup: kopiur.home-operations.com
-                kind: Restore
-                name: "{{ .Release.Name }}"
     defaultPodOptions:
       resourceClaims:
         - name: gpu
@@ -136,6 +138,15 @@ spec:
                 url: http://silo-transcode-2.silo-transcode.silo-system.svc.cluster.local
                 key: { fromFile: /keys/silo-transcode-2 }
     persistence:
+      config:
+        type: persistentVolumeClaim
+        accessMode: ReadWriteMany
+        size: 50Gi
+        storageClass: ceph-filesystem
+        dataSourceRef:
+          apiGroup: kopiur.home-operations.com
+          kind: Restore
+          name: "{{ .Release.Name }}"
       config-file:
         type: configMap
         identifier: config
