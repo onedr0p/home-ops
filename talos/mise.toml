@@ -6,6 +6,7 @@ arg "<node>" help="Node to apply the config to"
 arg "[args]" var=#true help="Extra arguments for talosctl apply-config"
 '''
 confirm = { message = "Apply Talos config to {{ usage.node }}?", default = "no" }
+lock = "talos-node"
 run = '''
 eval "args=(${usage_args:-})"
 config="$(mise run //talos:render-config "$usage_node")"
@@ -42,6 +43,7 @@ description = "Reboot a node"
 extends = "node"
 usage = 'arg "<node>" help="Node to reboot"'
 confirm = { message = "Reboot node {{ usage.node }}?", default = "no" }
+lock = "talos-node"
 run = 'talosctl -n "$usage_node" reboot -m powercycle'
 
 [tasks.render-config]
@@ -71,6 +73,7 @@ arg "<node>" help="Node to reset"
 arg "[args]" var=#true help="Extra arguments for talosctl reset"
 '''
 confirm = { message = "Reset node {{ usage.node }}?", default = "no" }
+lock = "talos-node"
 run = '''
 eval "args=(${usage_args:-})"
 talosctl -n "$usage_node" reset --system-labels-to-wipe STATE --system-labels-to-wipe EPHEMERAL --graceful=false "${args[@]}"
@@ -84,6 +87,7 @@ arg "<node>" help="Node to shut down"
 arg "[args]" var=#true help="Extra arguments for talosctl shutdown"
 '''
 confirm = { message = "Shutdown node {{ usage.node }}?", default = "no" }
+lock = "talos-node"
 run = '''
 eval "args=(${usage_args:-})"
 talosctl -n "$usage_node" shutdown --force "${args[@]}"
@@ -106,6 +110,7 @@ arg "<node>" help="Node to upgrade"
 arg "[args]" var=#true help="Extra arguments for talosctl upgrade"
 '''
 confirm = { message = "Upgrade node {{ usage.node }}?", default = "no" }
+lock = "talos-node"
 run = '''
 eval "args=(${usage_args:-})"
 image="$(mise run //talos:render-config "$usage_node" | yq -r -e 'select(.kind == "UnattendedInstallConfig") | .installer.image')"
